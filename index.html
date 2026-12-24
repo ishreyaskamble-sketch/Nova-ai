@@ -1,249 +1,142 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080b14">
+  <title>NOVA AI — Intelligence</title>
 
-  <!-- Google Search Console Verification -->
-  <meta name="google-site-verification" content="O8BgcyGp_cA4H9DWc5x96NK_L5w42BX7ve9p8kbQYBs" />
+  <!-- Markdown -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
-  <!-- SEO -->
-  <title>NOVA AI — Intelligent AI Assistant</title>
-  <meta name="description" content="Meet NOVA AI, an intelligent AI assistant created by Shreyas Kamble and powered by Cloudflare Workers AI. Explore ideas, learn, write and create.">
-  <meta name="robots" content="index, follow">
+  <!-- Safe HTML -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
 
-  <!-- Stylesheet -->
-  <link rel="stylesheet" href="./style.css">
+  <!-- Math rendering -->
+  <link rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+
+  <!-- Code highlighting -->
+  <link rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/styles/github-dark.min.css">
+  <script defer
+    src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.10.0/highlight.min.js"></script>
+
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
+<div class="app">
 
-  <div class="nova-app" id="novaApp">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-icon">✦</div>
+      <div>
+        <strong>NOVA</strong>
+        <small>INTELLIGENCE</small>
+      </div>
+    </div>
 
-    <!-- SIDEBAR -->
-    <aside class="sidebar" id="sidebar">
+    <button class="new-chat" id="newChat">
+      <span>＋</span> New conversation
+    </button>
 
-      <div class="brand">
-        <div class="brand-logo">✦</div>
+    <div class="side-label">YOUR CONVERSATIONS</div>
+    <div class="history-list" id="historyList"></div>
 
+    <div class="sidebar-bottom">
+      <div class="profile">
+        <div class="avatar">S</div>
         <div>
-          <div class="brand-name">NOVA</div>
-          <div class="brand-subtitle">INTELLIGENCE</div>
+          <strong>Shreyas Kamble</strong>
+          <small>Developer</small>
         </div>
+      </div>
+    </div>
+  </aside>
 
-        <button class="icon-button mobile-close" id="closeSidebar" aria-label="Close menu">×</button>
+  <main class="main">
+
+    <header class="topbar">
+      <button class="icon-button" id="menuButton">☰</button>
+
+      <div class="top-title">
+        <strong>NOVA AI</strong>
+        <span><i class="online-dot"></i> System online</span>
       </div>
 
-      <button class="new-chat-button" id="newChat">
-        <span>＋</span> New conversation
-      </button>
+      <div class="top-actions">
+        <button class="icon-button" id="themeButton" title="Change theme">◐</button>
+        <button class="icon-button" id="clearButton" title="Clear conversation">⌫</button>
+      </div>
+    </header>
 
-      <div class="sidebar-label">YOUR WORKSPACE</div>
+    <section class="chat-area" id="chatArea">
+      <div class="welcome" id="welcome">
+        <div class="welcome-symbol">✦</div>
+        <div class="welcome-tag">YOUR INTELLIGENT ASSISTANT</div>
+        <h1>What can I help you<br><span>discover today?</span></h1>
+        <p>Ask questions, explore ideas, solve problems and create something extraordinary.</p>
 
-      <button class="nav-button active" id="homeButton">
-        <span>⌂</span> Assistant
-      </button>
+        <div class="suggestions">
+          <button class="suggestion-card" data-prompt="Explain quantum computing in detail.">
+            <span>⚛</span>
+            <strong>Quantum computing</strong>
+            <small>Explore advanced technology</small>
+          </button>
 
-      <button class="nav-button" id="searchChats">
-        <span>⌕</span> Search conversations
-      </button>
+          <button class="suggestion-card" data-prompt="Write a Python program to sort a list using merge sort and explain it.">
+            <span>⌘</span>
+            <strong>Programming</strong>
+            <small>Build and understand code</small>
+          </button>
 
-      <div class="history-heading">
-        <span>RECENT CHATS</span>
+          <button class="suggestion-card" data-prompt="Explain the most difficult computer science concepts with examples.">
+            <span>◈</span>
+            <strong>Learn something</strong>
+            <small>Explore computer science</small>
+          </button>
+
+          <button class="suggestion-card" data-prompt="Give me a challenging logical reasoning problem.">
+            <span>✧</span>
+            <strong>Challenge me</strong>
+            <small>Test your reasoning</small>
+          </button>
+        </div>
       </div>
 
-      <div class="history-list" id="historyBox"></div>
+      <div class="messages" id="messages"></div>
+    </section>
 
-      <!-- SIDEBAR FOOTER -->
-      <div class="sidebar-footer">
+    <footer class="composer-area">
+      <div class="composer">
+        <textarea
+          id="messageInput"
+          placeholder="Message NOVA..."
+          rows="1"
+        ></textarea>
 
-        <button class="nav-button" id="themeToggle">
-          <span id="themeIcon">☾</span>
-          <span id="themeLabel">Dark appearance</span>
-        </button>
-
-        <div class="profile-card">
-          <div class="profile-avatar">N</div>
-
-          <div class="profile-details">
-            <strong>NOVA AI</strong>
-            <span>Personal assistant</span>
+        <div class="composer-bottom">
+          <div class="composer-hint">
+            <span class="sparkle">✦</span> NOVA Intelligence
           </div>
 
-          <span class="online-dot"></span>
+          <div class="composer-buttons">
+            <button class="stop-button" id="stopButton">Stop</button>
+            <button class="send-button" id="sendButton" title="Send message">
+              ↑
+            </button>
+          </div>
         </div>
-
-        <div class="developer-credit">
-          Created by <strong>Shreyas Kamble</strong>
-        </div>
-
       </div>
-    </aside>
+      <p class="disclaimer">NOVA can make mistakes. Verify important information.</p>
+    </footer>
 
-    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  </main>
+</div>
 
-    <!-- MAIN AREA -->
-    <main class="main-area">
-
-      <!-- TOPBAR -->
-      <header class="topbar">
-
-        <div class="topbar-left">
-
-          <button class="icon-button menu-button" id="openSidebar" aria-label="Open menu">☰</button>
-
-          <div class="topbar-title">
-            <span class="status-dot"></span>
-            <span>NOVA Assistant</span>
-            <span class="version-tag">BETA</span>
-          </div>
-
-        </div>
-
-        <div class="topbar-actions">
-          <button class="icon-button" id="shareChat" title="Share conversation">↗</button>
-          <button class="icon-button" id="downloadChat" title="Download conversation">↓</button>
-        </div>
-
-      </header>
-
-      <!-- CHAT AREA -->
-      <section class="chat-scroll" id="chatScroll">
-
-        <!-- WELCOME SCREEN -->
-        <div class="welcome-screen" id="welcomeScreen">
-
-          <div class="welcome-symbol">
-            <div class="symbol-ring ring-one"></div>
-            <div class="symbol-ring ring-two"></div>
-            <div class="symbol-core">✦</div>
-          </div>
-
-          <div class="welcome-kicker">YOUR AI COMPANION</div>
-
-          <h1>
-            What can I help you<br>
-            <span>discover today?</span>
-          </h1>
-
-          <p>
-            Ask questions, explore ideas, learn something new, or build something amazing.
-          </p>
-
-          <div class="suggestion-grid">
-
-            <button class="suggestion-card" data-prompt="Explain a difficult topic in simple steps.">
-              <span class="suggestion-icon purple">✧</span>
-              <span>
-                <strong>Learn something</strong>
-                <small>Understand any topic simply</small>
-              </span>
-              <span class="suggestion-arrow">↗</span>
-            </button>
-
-            <button class="suggestion-card" data-prompt="Help me create a creative project from scratch.">
-              <span class="suggestion-icon blue">⌘</span>
-              <span>
-                <strong>Build a project</strong>
-                <small>Turn an idea into a plan</small>
-              </span>
-              <span class="suggestion-arrow">↗</span>
-            </button>
-
-            <button class="suggestion-card" data-prompt="Give me some original creative ideas.">
-              <span class="suggestion-icon orange">✳</span>
-              <span>
-                <strong>Get inspired</strong>
-                <small>Explore fresh possibilities</small>
-              </span>
-              <span class="suggestion-arrow">↗</span>
-            </button>
-
-            <button class="suggestion-card" data-prompt="Help me write and improve a piece of writing.">
-              <span class="suggestion-icon green">⌁</span>
-              <span>
-                <strong>Write something</strong>
-                <small>Make your words clearer</small>
-              </span>
-              <span class="suggestion-arrow">↗</span>
-            </button>
-
-          </div>
-        </div>
-
-        <!-- MESSAGES -->
-        <div class="messages" id="messages"></div>
-
-      </section>
-
-      <!-- COMPOSER -->
-      <section class="composer-section">
-
-        <div class="attachment-preview" id="attachmentPreview" hidden>
-
-          <div class="attachment-info">
-            <span class="attachment-icon">▤</span>
-            <span id="attachmentName">file.txt</span>
-          </div>
-
-          <button class="remove-attachment" id="removeAttachment" title="Remove file">×</button>
-
-        </div>
-
-        <form class="composer" id="composer">
-
-          <textarea
-            id="messageInput"
-            rows="1"
-            placeholder="Message NOVA..."
-            aria-label="Message NOVA"
-          ></textarea>
-
-          <div class="composer-bottom">
-
-            <div class="composer-tools">
-
-              <button type="button" class="tool-button" id="attachButton" title="Attach a text file">＋</button>
-
-              <input type="file" id="fileInput" accept=".txt,text/plain" hidden>
-
-              <button type="button" class="tool-button voice-button" id="voiceButton" title="Voice input">♩</button>
-
-              <span class="composer-hint">
-                NOVA can make mistakes. Check important information.
-              </span>
-
-            </div>
-
-            <div class="composer-actions">
-
-              <button type="button" class="stop-button" id="stopButton" hidden>
-                Stop
-              </button>
-
-              <button type="submit" class="send-button" id="sendButton" aria-label="Send message">
-                <span>↑</span>
-              </button>
-
-            </div>
-
-          </div>
-
-        </form>
-
-        <div class="composer-credit">
-          NOVA AI · Powered by Cloudflare Workers AI
-        </div>
-
-      </section>
-
-    </main>
-
-  </div>
-
-  <!-- JAVASCRIPT -->
-  <script src="./script.js"></script>
-
+<script src="script.js"></script>
 </body>
 </html>
