@@ -1,653 +1,571 @@
-/* =========================================
-   NOVA AI — V12 FORMATTING EDITION
-   Markdown + KaTeX + Code Highlighting
-   Cloudflare Workers AI
-========================================= */
+/* ==========================================
+   NOVA AI V19 — THINKING MAP
+   Developer: Shreyas Kamble
+========================================== */
 
-const API_URL = "https://nova-ai-backend.ishreyaskamble.workers.dev/";
+const API_URL = "https://nova-ai-backend.ishreyaskamble.workers.dev";
 
-const STORAGE_KEY = "nova_v12_conversations";
+const STORAGE = {
+  memories: "nova_v19_memories",
+  missions: "nova_v19_missions"
+};
+
+let conversation = [];
+let busy = false;
 
 const $ = id => document.getElementById(id);
 
-const messagesBox = $("messages");
-const input = $("messageInput");
-const sendButton = $("sendButton");
-const stopButton = $("stopButton");
-const welcome = $("welcome");
-const historyList = $("historyList");
-const chatArea = $("chatArea");
-
-let conversations = [];
-let currentChatId = null;
-let currentMessages = [];
-let controller = null;
-let isGenerating = false;
-let lastQuestion = "";
-
-/* =========================================
-   MARKDOWN CONFIGURATION
-========================================= */
-
-if (window.marked) {
-  marked.setOptions({
-    gfm: true,
-    breaks: true,
-    headerIds: false
-  });
-}
-
-/* =========================================
-   STORAGE
-========================================= */
-
-function saveConversations() {
+function loadData(key) {
   try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(conversations)
-    );
-  } catch (error) {
-    console.error("Storage error:", error);
-  }
-}
-
-function loadConversations() {
-  try {
-    conversations = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) || "[]"
-    );
-
-    if (!Array.isArray(conversations)) {
-      conversations = [];
-    }
+    return JSON.parse(localStorage.getItem(key)) || [];
   } catch {
-    conversations = [];
+    return [];
   }
-
-  renderHistory();
 }
 
-function createConversation() {
-  const chat = {
-    id: Date.now().toString(),
-    title: "New conversation",
-    messages: [],
-    updatedAt: Date.now()
+function saveData(key, data) {
+  localStorage.setItem(key, JSON.stringify(data));
+}
+
+let memories = loadData(STORAGE.memories);
+let missions = loadData(STORAGE.missions);
+
+/* ==========================================
+   NAVIGATION
+========================================== */
+
+const pages = {
+  chat: "chatPage",
+  thinking: "thinkingPage",
+  mission: "missionPage",
+  memory: "memoryPage",
+  about: "aboutPage"
+};
+
+function showPage(name) {
+  document.querySelectorAll(".page").forEach(page => {
+    page.classList.remove("active-page");
+  });
+
+  document.querySelectorAll(".nav").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === name);
+  });
+
+  $(pages[name]).classList.add("active-page");
+
+  const titles = {
+    chat: "AI Chat",
+    thinking: "Thinking Map",
+    mission: "Mission Mode",
+    memory: "Project Memory",
+    about: "System Status"
   };
 
-  conversations.unshift(chat);
-
-  currentChatId = chat.id;
-  currentMessages = chat.messages;
-
-  saveConversations();
-  renderHistory();
-  renderMessages();
-
-  return chat;
-}
-
-function getCurrentChat() {
-  return conversations.find(
-    chat => chat.id === currentChatId
-  );
-}
-
-/* =========================================
-   HISTORY
-========================================= */
-
-function renderHistory() {
-  historyList.innerHTML = "";
-
-  conversations.forEach(chat => {
-    const button = document.createElement("button");
-
-    button.className =
-      "history-item" +
-      (chat.id === currentChatId ? " active" : "");
-
-    button.textContent = "◈ " + chat.title;
-    button.title = chat.title;
-
-    button.addEventListener("click", () => {
-      if (isGenerating) return;
-      openConversation(chat.id);
-    });
-
-    historyList.appendChild(button);
-  });
-}
-
-function openConversation(id) {
-  const chat = conversations.find(c => c.id === id);
-
-  if (!chat) return;
-
-  currentChatId = id;
-  currentMessages = chat.messages;
-
-  renderHistory();
-  renderMessages();
-
+  $("pageTitle").textContent = titles[name];
   $("sidebar").classList.remove("open");
+
+  if (name === "thinking") renderThinkingMap();
+  if (name === "memory") renderMemories();
+  if (name === "mission") renderMissions();
 }
 
-function updateChatTitle(question) {
-  const chat = getCurrentChat();
-
-  if (!chat) return;
-
-  if (chat.messages.filter(m => m.role === "user").length === 1) {
-    chat.title = question.slice(0, 35) +
-      (question.length > 35 ? "..." : "");
-  }
-
-  chat.updatedAt = Date.now();
-
-  conversations.sort((a, b) => b.updatedAt - a.updatedAt);
-
-  saveConversations();
-  renderHistory();
-}
-
-/* =========================================
-   SAFE MARKDOWN RENDERING
-========================================= */
-
-function formatAIResponse(text) {
-  if (typeof text !== "string") {
-    return "";
-  }
-
-  if (!window.marked || !window.DOMPurify) {
-    return escapeHTML(text).replace(/\n/g, "<br>");
-  }
-
-  const rawHTML = marked.parse(text);
-
-  return DOMPurify.sanitize(rawHTML, {
-    USE_PROFILES: { html: true }
+document.querySelectorAll(".nav").forEach(button => {
+  button.addEventListener("click", () => {
+    showPage(button.dataset.page);
   });
-}
+});
 
-function escapeHTML(text) {
-  return String(text).replace(/[&<>"']/g, char => ({
+$("menuButton").addEventListener("click", () => {
+  $("sidebar").classList.toggle("open");
+});
+
+$("newChat").addEventListener("click", () => {
+  conversation = [];
+  $("messages").innerHTML = "";
+  $("welcome").style.display = "block";
+  showPage("chat");
+  $("messageInput").focus();
+});
+
+$("goMemory").addEventListener("click", () => {
+  showPage("memory");
+});
+
+/* ==========================================
+   SAFE MESSAGE FORMATTING
+========================================== */
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
-    "'": "&#039;"
+    "'": "&#39;"
   })[char]);
 }
 
-/* =========================================
-   MATH RENDERING
-========================================= */
+function formatMessage(text) {
+  let safe = escapeHTML(text);
 
-function renderMath(element) {
-  if (!window.renderMathInElement) return;
+  // Preserve code blocks before formatting other text.
+  const codeBlocks = [];
 
-  try {
-    renderMathInElement(element, {
-      delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "\\[", right: "\\]", display: true },
-        { left: "\\(", right: "\\)", display: false },
-        { left: "$", right: "$", display: false }
-      ],
-      throwOnError: false,
-      strict: "ignore",
-      ignoredTags: [
-        "script", "noscript", "style",
-        "textarea", "pre", "code"
-      ]
-    });
-  } catch (error) {
-    console.error("Math rendering error:", error);
-  }
-}
+  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) => {
+    codeBlocks.push("<pre><code>" + code + "</code></pre>");
+    return `%%CODE${codeBlocks.length - 1}%%`;
+  });
 
-/* =========================================
-   CODE HIGHLIGHTING
-========================================= */
+  safe = safe.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
 
-function highlightCode(element) {
-  if (!window.hljs) return;
+  const blocks = safe.split(/\n{2,}/).map(block => {
+    if (/^%%CODE\d+%%$/.test(block.trim())) return block;
 
-  element.querySelectorAll("pre code").forEach(block => {
-    try {
-      hljs.highlightElement(block);
-    } catch (error) {
-      console.error("Highlight error:", error);
+    if (/^\s*[-*]\s+/m.test(block)) {
+      const items = block.split("\n")
+        .filter(line => /^\s*[-*]\s+/.test(line))
+        .map(line => "<li>" + line.replace(/^\s*[-*]\s+/, "") + "</li>")
+        .join("");
+
+      return "<ul>" + items + "</ul>";
     }
+
+    return "<p>" + block.replace(/\n/g, "<br>") + "</p>";
+  });
+
+  return blocks.join("").replace(/%%CODE(\d+)%%/g, (_, index) => {
+    return codeBlocks[Number(index)];
   });
 }
 
-/* =========================================
-   MESSAGE CREATION
-========================================= */
+/* ==========================================
+   CHAT INTERFACE
+========================================== */
 
-function createMessageElement(role, text, index) {
-  const wrapper = document.createElement("article");
+function addMessage(role, text) {
+  $("welcome").style.display = "none";
 
+  const wrapper = document.createElement("div");
   wrapper.className = "message " + role;
 
-  const header = document.createElement("div");
-  header.className = "message-header";
+  const icon = document.createElement("div");
+  icon.className = "message-icon";
+  icon.textContent = role === "user" ? "S" : "✦";
 
-  const avatar = document.createElement("div");
-  avatar.className = "message-avatar";
-  avatar.textContent = role === "user" ? "S" : "✦";
+  const content = document.createElement("div");
+  content.className = "message-content";
+  content.innerHTML = formatMessage(text);
 
-  const name = document.createElement("span");
-  name.textContent = role === "user" ? "You" : "NOVA AI";
+  wrapper.append(icon, content);
+  $("messages").appendChild(wrapper);
 
-  header.append(avatar, name);
-
-  const body = document.createElement("div");
-  body.className = "message-body";
-
-  if (role === "assistant") {
-    body.innerHTML = formatAIResponse(text);
-
-    renderMath(body);
-    highlightCode(body);
-  } else {
-    body.textContent = text;
-  }
-
-  wrapper.append(header, body);
-
-  if (role === "assistant") {
-    const actions = document.createElement("div");
-    actions.className = "message-actions";
-
-    const copy = document.createElement("button");
-    copy.textContent = "Copy";
-
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(text);
-        copy.textContent = "Copied!";
-        setTimeout(() => copy.textContent = "Copy", 1500);
-      } catch {
-        copy.textContent = "Copy unavailable";
-      }
-    });
-
-    actions.appendChild(copy);
-
-    if (index === currentMessages.length - 1) {
-      const regenerate = document.createElement("button");
-      regenerate.textContent = "↻ Regenerate";
-
-      regenerate.addEventListener("click", regenerateAnswer);
-
-      actions.appendChild(regenerate);
-    }
-
-    wrapper.appendChild(actions);
-  }
-
-  return wrapper;
-}
-
-/* =========================================
-   RENDER ALL MESSAGES
-========================================= */
-
-function renderMessages() {
-  messagesBox.innerHTML = "";
-
-  welcome.style.display =
-    currentMessages.length === 0 ? "block" : "none";
-
-  currentMessages.forEach((message, index) => {
-    messagesBox.appendChild(
-      createMessageElement(
-        message.role,
-        message.content,
-        index
-      )
-    );
+  window.scrollTo({
+    top: document.body.scrollHeight,
+    behavior: "smooth"
   });
 
-  scrollToBottom();
+  return content;
 }
 
-function scrollToBottom() {
-  requestAnimationFrame(() => {
-    chatArea.scrollTop = chatArea.scrollHeight;
+function setBusy(value) {
+  busy = value;
+  $("sendButton").disabled = value;
+  $("sendButton").textContent = value ? "…" : "↑";
+}
+
+function getMemoryContext() {
+  if (!memories.length) return "";
+
+  return memories.slice(-10).map(memory =>
+    `- ${memory.title}: ${memory.content}`
+  ).join("\n");
+}
+
+async function sendMessage() {
+  if (busy) return;
+
+  const input = $("messageInput");
+  const userText = input.value.trim();
+
+  if (!userText) return;
+
+  input.value = "";
+  input.style.height = "36px";
+
+  addMessage("user", userText);
+
+  const memoryContext = getMemoryContext();
+
+  const messageForAI = memoryContext
+    ? "Relevant saved project memories (use only when helpful):\n" +
+      memoryContext +
+      "\n\nUser's actual message:\n" + userText
+    : userText;
+
+  conversation.push({
+    role: "user",
+    content: messageForAI
   });
-}
 
-/* =========================================
-   LOADING INDICATOR
-========================================= */
+  conversation = conversation.slice(-30);
 
-function showLoading() {
-  const loading = document.createElement("div");
+  const loading = addMessage("assistant", "NOVA is thinking...");
 
-  loading.id = "novaLoading";
-  loading.className = "message";
-
-  loading.innerHTML = `
-    <div class="message-header">
-      <div class="message-avatar">✦</div>
-      <span>NOVA AI</span>
-    </div>
-    <div class="typing">NOVA is thinking...</div>
-  `;
-
-  messagesBox.appendChild(loading);
-  scrollToBottom();
-}
-
-function hideLoading() {
-  $("novaLoading")?.remove();
-}
-
-/* =========================================
-   RESPONSE EXTRACTION
-========================================= */
-
-function extractResponse(data) {
-  if (typeof data === "string") return data;
-
-  if (typeof data?.response === "string") {
-    return data.response;
-  }
-
-  if (typeof data?.reply === "string") {
-    return data.reply;
-  }
-
-  if (typeof data?.answer === "string") {
-    return data.answer;
-  }
-
-  if (typeof data?.result === "string") {
-    return data.result;
-  }
-
-  if (data?.choices?.[0]?.message?.content) {
-    return data.choices[0].message.content;
-  }
-
-  if (Array.isArray(data?.content)) {
-    return data.content
-      .map(item => item.text || "")
-      .join("\n");
-  }
-
-  return "";
-}
-
-/* =========================================
-   SEND MESSAGE
-========================================= */
-
-async function sendMessage(retry = false) {
-  if (isGenerating) return;
-
-  const question = retry
-    ? lastQuestion
-    : input.value.trim();
-
-  if (!question) return;
-
-  if (!retry) {
-    currentMessages.push({
-      role: "user",
-      content: question
-    });
-
-    lastQuestion = question;
-
-    updateChatTitle(question);
-
-    input.value = "";
-    input.style.height = "auto";
-  }
-
-  renderMessages();
-
-  isGenerating = true;
-  controller = new AbortController();
-
-  sendButton.disabled = true;
-  stopButton.classList.add("visible");
-
-  showLoading();
+  setBusy(true);
 
   try {
-    const apiMessages = currentMessages.map(message => ({
-      role: message.role,
-      content: message.content
-    }));
-
-    const response = await fetch(API_URL, {
+    const response = await fetch(API_URL + "/chat", {
       method: "POST",
-
       headers: {
         "Content-Type": "application/json"
       },
-
       body: JSON.stringify({
-        messages: apiMessages
-      }),
-
-      signal: controller.signal
+        messages: conversation
+      })
     });
 
     const data = await response.json();
 
-    if (!response.ok || data.success === false) {
-      throw new Error(
-        data.error ||
-        data.details ||
-        `Server error ${response.status}`
-      );
+    if (!response.ok) {
+      throw new Error(data.error || data.message || "Server error " + response.status);
     }
 
-    const answer = extractResponse(data);
+    const reply = data.reply || data.response ||
+      data.result?.response || data.result?.reply;
 
-    if (!answer.trim()) {
-      throw new Error("AI returned an empty response.");
+    if (typeof reply !== "string" || !reply.trim()) {
+      throw new Error("The AI returned an empty response.");
     }
 
-    currentMessages.push({
+    loading.innerHTML = formatMessage(reply);
+
+    conversation.push({
       role: "assistant",
-      content: answer
+      content: reply
     });
 
-    const chat = getCurrentChat();
-
-    if (chat) {
-      chat.messages = currentMessages;
-      chat.updatedAt = Date.now();
-    }
-
-    saveConversations();
-    renderMessages();
+    conversation = conversation.slice(-30);
 
   } catch (error) {
-    if (error.name === "AbortError") {
-      return;
-    }
+    loading.textContent =
+      "I couldn't get a response from the AI server.\n\nError: " +
+      error.message;
 
-    console.error("NOVA error:", error);
-
-    const errorMessage =
-      "I couldn't get a response from the AI server.\n\n" +
-      "**Error:** " + error.message +
-      "\n\nPlease check your Worker connection and try again.";
-
-    currentMessages.push({
-      role: "assistant",
-      content: errorMessage
-    });
-
-    renderMessages();
-    saveConversations();
-
+    console.error("NOVA connection error:", error);
   } finally {
-    hideLoading();
-
-    isGenerating = false;
-    controller = null;
-
-    sendButton.disabled = false;
-    stopButton.classList.remove("visible");
-
+    setBusy(false);
     input.focus();
   }
 }
 
-/* =========================================
-   REGENERATE
-========================================= */
+$("sendButton").addEventListener("click", sendMessage);
 
-function regenerateAnswer() {
-  if (isGenerating) return;
-
-  const last = currentMessages[currentMessages.length - 1];
-
-  if (last?.role === "assistant") {
-    currentMessages.pop();
-  }
-
-  const previous = currentMessages[currentMessages.length - 1];
-
-  if (previous?.role !== "user") return;
-
-  lastQuestion = previous.content;
-
-  sendMessage(true);
-}
-
-/* =========================================
-   STOP GENERATION
-========================================= */
-
-stopButton.addEventListener("click", () => {
-  if (controller) {
-    controller.abort();
-  }
-});
-
-/* =========================================
-   NEW CHAT
-========================================= */
-
-function newChat() {
-  if (isGenerating) return;
-
-  createConversation();
-
-  $("sidebar").classList.remove("open");
-  input.focus();
-}
-
-$("newChat").addEventListener("click", newChat);
-
-$("clearButton").addEventListener("click", () => {
-  if (isGenerating) return;
-
-  if (!currentChatId) return;
-
-  currentMessages = [];
-
-  const chat = getCurrentChat();
-
-  if (chat) {
-    chat.messages = [];
-    chat.title = "New conversation";
-  }
-
-  saveConversations();
-  renderMessages();
-  renderHistory();
-});
-
-/* =========================================
-   SEND BUTTON
-========================================= */
-
-sendButton.addEventListener("click", () => {
-  sendMessage();
-});
-
-input.addEventListener("keydown", event => {
+$("messageInput").addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     sendMessage();
   }
 });
 
-input.addEventListener("input", () => {
-  input.style.height = "auto";
-
-  input.style.height =
-    Math.min(input.scrollHeight, 150) + "px";
+$("messageInput").addEventListener("input", event => {
+  event.target.style.height = "36px";
+  event.target.style.height =
+    Math.min(event.target.scrollHeight, 150) + "px";
 });
 
-/* =========================================
-   SUGGESTIONS
-========================================= */
-
-document.querySelectorAll("[data-prompt]").forEach(button => {
+document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
-    input.value = button.dataset.prompt;
+    $("messageInput").value = button.dataset.prompt;
     sendMessage();
   });
 });
 
-/* =========================================
-   THEME
-========================================= */
+/* ==========================================
+   PROJECT MEMORY
+========================================== */
 
-$("themeButton").addEventListener("click", () => {
-  document.body.classList.toggle("light");
+function renderMemories() {
+  const list = $("memoryList");
+  list.innerHTML = "";
+
+  if (!memories.length) {
+    list.innerHTML = '<div class="empty-state"><p>No memories saved yet.</p></div>';
+  }
+
+  memories.forEach(memory => {
+    const card = document.createElement("div");
+    card.className = "item-card";
+
+    const title = document.createElement("h4");
+    title.textContent = memory.title;
+
+    const content = document.createElement("p");
+    content.textContent = memory.content;
+
+    const actions = document.createElement("div");
+    actions.className = "item-actions";
+
+    const remove = document.createElement("button");
+    remove.textContent = "Delete";
+
+    remove.addEventListener("click", () => {
+      memories = memories.filter(item => item.id !== memory.id);
+      saveData(STORAGE.memories, memories);
+      renderMemories();
+      updateStats();
+    });
+
+    actions.appendChild(remove);
+    card.append(title, content, actions);
+    list.appendChild(card);
+  });
+
+  updateStats();
+}
+
+$("saveMemory").addEventListener("click", () => {
+  const title = $("memoryTitle").value.trim();
+  const content = $("memoryText").value.trim();
+
+  if (!title || !content) {
+    alert("Please enter both a title and memory.");
+    return;
+  }
+
+  memories.push({
+    id: Date.now(),
+    title,
+    content,
+    created: new Date().toISOString()
+  });
+
+  saveData(STORAGE.memories, memories);
+
+  $("memoryTitle").value = "";
+  $("memoryText").value = "";
+
+  renderMemories();
+  alert("Memory saved successfully.");
+});
+
+$("clearMemories").addEventListener("click", () => {
+  if (!memories.length) return;
+
+  if (!confirm("Delete all saved memories? This cannot be undone.")) return;
+
+  memories = [];
+  saveData(STORAGE.memories, memories);
+
+  renderMemories();
+  renderThinkingMap();
+});
+
+/* ==========================================
+   THINKING MAP
+========================================== */
+
+function extractTopics(text) {
+  const stopWords = new Set([
+    "this", "that", "with", "from", "your", "have",
+    "what", "when", "where", "which", "about", "there",
+    "their", "then", "them", "will", "would", "could",
+    "should", "into", "also", "some", "more", "because",
+    "project", "memory", "saved"
+  ]);
+
+  return [...new Set(
+    text.toLowerCase()
+      .match(/[a-z0-9]{4,}/g) || []
+  )].filter(word => !stopWords.has(word)).slice(0, 8);
+}
+
+function renderThinkingMap() {
+  const area = $("thinkingContent");
+
+  updateStats();
+
+  if (!memories.length) {
+    area.innerHTML = `
+      <div class="empty-icon">✧</div>
+      <h3>Your Thinking Map is ready</h3>
+      <p>Save memories and projects to start building your knowledge map.</p>
+      <button class="primary-button" id="goMemoryAgain">Add your first memory</button>
+    `;
+
+    $("goMemoryAgain").addEventListener("click", () => showPage("memory"));
+    return;
+  }
+
+  const topicGroups = {};
+
+  memories.forEach(memory => {
+    const topics = extractTopics(memory.title + " " + memory.content);
+
+    topics.forEach(topic => {
+      if (!topicGroups[topic]) topicGroups[topic] = [];
+      topicGroups[topic].push(memory.title);
+    });
+  });
+
+  const topics = Object.entries(topicGroups)
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 12);
+
+  area.innerHTML = `
+    <div class="item-list">
+      <div class="item-card">
+        <h4>✦ Your saved knowledge</h4>
+        <p>${memories.length} saved memories are available in this browser.</p>
+      </div>
+      ${topics.map(([topic, related]) => `
+        <div class="item-card">
+          <h4>◇ ${escapeHTML(topic)}</h4>
+          <p>Appears in: ${related.map(escapeHTML).join(", ")}</p>
+        </div>
+      `).join("")}
+    </div>
+    <p class="muted">Connections are suggested using matching words in your saved memories. They are not verified facts.</p>
+  `;
+}
+
+/* ==========================================
+   MISSION MODE
+========================================== */
+
+function renderMissions() {
+  const list = $("missionList");
+  list.innerHTML = "";
+
+  if (!missions.length) {
+    list.innerHTML = '<div class="empty-state"><p>No missions yet. Create your first goal above.</p></div>';
+  }
+
+  missions.forEach(mission => {
+    const card = document.createElement("div");
+    card.className = "item-card";
+
+    const title = document.createElement("h4");
+    title.textContent = mission.title;
+
+    const description = document.createElement("p");
+    description.textContent = mission.done
+      ? "Mission completed"
+      : "Mission in progress";
+
+    const actions = document.createElement("div");
+    actions.className = "item-actions";
+
+    const toggle = document.createElement("button");
+    toggle.textContent = mission.done ? "Reopen" : "Complete";
+
+    toggle.addEventListener("click", () => {
+      mission.done = !mission.done;
+      saveData(STORAGE.missions, missions);
+      renderMissions();
+    });
+
+    const remove = document.createElement("button");
+    remove.textContent = "Delete";
+
+    remove.addEventListener("click", () => {
+      missions = missions.filter(item => item.id !== mission.id);
+      saveData(STORAGE.missions, missions);
+      renderMissions();
+    });
+
+    actions.append(toggle, remove);
+    card.append(title, description, actions);
+    list.appendChild(card);
+  });
+
+  updateStats();
+}
+
+$("addMission").addEventListener("click", () => {
+  const input = $("missionInput");
+  const title = input.value.trim();
+
+  if (!title) {
+    alert("Enter a mission name first.");
+    return;
+  }
+
+  missions.push({
+    id: Date.now(),
+    title,
+    done: false,
+    created: new Date().toISOString()
+  });
+
+  saveData(STORAGE.missions, missions);
+  input.value = "";
+  renderMissions();
+});
+
+$("missionInput").addEventListener("keydown", event => {
+  if (event.key === "Enter") $("addMission").click();
+});
+
+/* ==========================================
+   DASHBOARD STATS
+========================================== */
+
+function updateStats() {
+  $("memoryCount").textContent = memories.length;
+  $("projectCount").textContent = new Set(
+    memories.map(memory => memory.title)
+  ).size;
+  $("missionCount").textContent = missions.length;
+}
+
+/* ==========================================
+   BACKEND STATUS
+========================================== */
+
+async function testConnection() {
+  const status = $("backendStatus");
+  const message = $("connectionMessage");
+
+  status.textContent = "Checking...";
+  message.textContent = "Connecting to NOVA backend...";
 
   try {
-    localStorage.setItem(
-      "nova_theme",
-      document.body.classList.contains("light")
-        ? "light"
-        : "dark"
-    );
-  } catch {}
-});
+    const response = await fetch(API_URL, {
+      method: "GET"
+    });
 
-/* =========================================
-   MOBILE SIDEBAR
-========================================= */
+    const data = await response.json();
 
-$("menuButton").addEventListener("click", () => {
-  $("sidebar").classList.toggle("open");
-});
+    if (!response.ok || data.success === false) {
+      throw new Error("Backend returned an error.");
+    }
 
-/* =========================================
-   INITIALIZATION
-========================================= */
+    status.textContent = "Connected";
+    status.style.color = "#43e5a0";
 
-window.addEventListener("load", () => {
-  loadConversations();
+    message.textContent =
+      "NOVA backend responded successfully. " +
+      (data.version ? "Version: " + data.version : "");
 
-  const savedTheme = localStorage.getItem("nova_theme");
-
-  if (savedTheme === "light") {
-    document.body.classList.add("light");
+  } catch (error) {
+    status.textContent = "Connection issue";
+    status.style.color = "#ff8c9d";
+    message.textContent = error.message;
   }
+}
 
-  if (conversations.length > 0) {
-    openConversation(conversations[0].id);
-  } else {
-    createConversation();
-  }
+$("testConnection").addEventListener("click", testConnection);
+$("refreshMap").addEventListener("click", renderThinkingMap);
 
-  input.focus();
-});
+/* ==========================================
+   INITIALIZE
+========================================== */
+
+renderMemories();
+renderMissions();
+renderThinkingMap();
+testConnection();
+
+console.log("NOVA AI V19 frontend initialized.");
