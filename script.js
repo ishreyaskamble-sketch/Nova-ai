@@ -1,238 +1,272 @@
+
 /* =========================================
-   NOVA AI V19
-   Developer: Shreyas Kamble
+   NOVA AI V21 — CHAT + VOICE + FILE UPLOAD
 ========================================= */
 
 const API_URL = "https://nova-ai-backend.ishreyaskamble.workers.dev";
 
-const $ = id => document.getElementById(id);
+const MEMORY_KEY = "nova_v21_memories";
+const MISSION_KEY = "nova_v21_missions";
 
-const STORAGE = {
-  memories: "nova_v19_memories",
-  missions: "nova_v19_missions"
+const $ = (id) => document.getElementById(id);
+
+let conversation = [];
+let attachments = [];
+let isSending = false;
+let recognition = null;
+
+const pages = {
+  chat: ["AI Chat", "Your intelligent workspace"],
+  thinking: ["Thinking Map", "Explore your conversation activity"],
+  missions: ["Mission Mode", "Your goals and progress"],
+  memory: ["Project Memory", "Your saved project notes"],
+  status: ["System Status", "Monitor your NOVA connection"]
 };
 
-let memories = load(STORAGE.memories);
-let missions = load(STORAGE.missions);
-let conversation = [];
-let busy = false;
-
-function load(key) {
+function readStorage(key) {
   try {
-    const data = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(data) ? data : [];
+    return JSON.parse(localStorage.getItem(key) || "[]");
   } catch {
     return [];
   }
 }
 
-function save(key, data) {
+function saveStorage(key, data) {
   localStorage.setItem(key, JSON.stringify(data));
 }
 
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, char => ({
-    "&":"&amp;",
-    "<":"&lt;",
-    ">":"&gt;",
-    '"':"&quot;",
-    "'":"&#39;"
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
   })[char]);
 }
 
-/* BASIC MESSAGE FORMATTING */
-
 function formatMessage(value) {
-  let text = escapeHTML(value);
-  const blocks = [];
+  let safe = escapeHTML(value);
 
-  text = text.replace(/```([\s\S]*?)```/g, (_, code) => {
-    blocks.push("<pre><code>" + code + "</code></pre>");
-    return `%%BLOCK${blocks.length - 1}%%`;
-  });
+  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) =>
+    `<pre><code>${code.trim()}</code></pre>`
+  );
 
-  text = text.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-  text = text.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-  text = text.replace(/\*(.*?)\*/g, "<em>$1</em>");
+  safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
+  safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+  safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
+  safe = safe.replace(/\n/g, "<br>");
 
-  text = text.split(/\n{2,}/).map(part => {
-    if (/^%%BLOCK\d+%%$/.test(part.trim())) return part;
-
-    if (/^\s*[-*]\s+/m.test(part)) {
-      return "<ul>" + part.split("\n")
-        .filter(line => /^\s*[-*]\s+/.test(line))
-        .map(line => "<li>" + line.replace(/^\s*[-*]\s+/, "") + "</li>")
-        .join("") + "</ul>";
-    }
-
-    return "<p>" + part.replace(/\n/g, "<br>") + "</p>";
-  }).join("");
-
-  return text.replace(/%%BLOCK(\d+)%%/g, (_, index) => blocks[Number(index)]);
+  return safe;
 }
 
 /* NAVIGATION */
 
-const pageIds = {
-  chat:"chatPage",
-  thinking:"thinkingPage",
-  mission:"missionPage",
-  memory:"memoryPage",
-  about:"aboutPage"
-};
+document.querySelectorAll(".nav-item").forEach(button => {
+  button.addEventListener("click", () => {
+    openPage(button.dataset.page);
+  });
+});
 
-const pageTitles = {
-  chat:"AI Chat",
-  thinking:"Thinking Map",
-  mission:"Mission Mode",
-  memory:"Project Memory",
-  about:"System Status"
-};
+function openPage(page) {
+  if (!pages[page]) return;
 
-function showPage(name) {
-  Object.values(pageIds).forEach(id => {
-    $(id).classList.remove("active-page");
+  document.querySelectorAll(".nav-item").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
   });
 
-  $(pageIds[name]).classList.add("active-page");
-
-  document.querySelectorAll(".nav").forEach(button => {
-    button.classList.toggle("active", button.dataset.page === name);
+  document.querySelectorAll(".page").forEach(section => {
+    section.classList.toggle("active-page", section.id === `page-${page}`);
   });
 
-  $("pageTitle").textContent = pageTitles[name];
-  $("sidebar").classList.remove("open");
+  $("pageTitle").textContent = pages[page][0];
+  $("pageSubtitle").textContent = pages[page][1];
 
-  if (name === "memory") renderMemories();
-  if (name === "mission") renderMissions();
-  if (name === "thinking") renderThinkingMap();
+  if (page === "thinking") renderThinking();
+  if (page === "missions") renderMissions();
+  if (page === "memory") renderMemories();
 }
-
-document.querySelectorAll(".nav").forEach(button => {
-  button.addEventListener("click", () => showPage(button.dataset.page));
-});
-
-$("menuButton").addEventListener("click", () => {
-  $("sidebar").classList.toggle("open");
-});
-
-$("newChat").addEventListener("click", () => {
-  conversation = [];
-  $("messages").innerHTML = "";
-  $("welcome").style.display = "block";
-  showPage("chat");
-  $("messageInput").focus();
-});
 
 /* CHAT */
 
-function addMessage(role, text) {
-  $("welcome").style.display = "none";
+function addMessage(role, text, imageUrls = []) {
+  const welcome = $("welcome");
+  if (welcome) welcome.style.display = "none";
 
-  const wrapper = document.createElement("div");
-  wrapper.className = "message " + role;
+  const container = $("messages");
+  const message = document.createElement("div");
 
-  const icon = document.createElement("div");
-  icon.className = "message-icon";
-  icon.textContent = role === "user" ? "S" : "✦";
+  message.className = `message ${role}`;
+  message.innerHTML = formatMessage(text);
 
-  const content = document.createElement("div");
-  content.className = "message-content";
-  content.innerHTML = formatMessage(text);
+  if (imageUrls.length) {
+    const imageContainer = document.createElement("div");
+    imageContainer.className = "message-attachments";
 
-  wrapper.append(icon, content);
-  $("messages").appendChild(wrapper);
+    imageUrls.forEach(url => {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = "Attached image preview";
+      imageContainer.appendChild(img);
+    });
 
-  window.scrollTo({
-    top:document.body.scrollHeight,
-    behavior:"smooth"
-  });
+    message.appendChild(imageContainer);
+  }
 
-  return content;
+  container.appendChild(message);
+  container.scrollTop = container.scrollHeight;
+
+  return message;
 }
 
-function setBusy(value) {
-  busy = value;
-  $("sendButton").disabled = value;
-  $("sendButton").textContent = value ? "…" : "↑";
+function addTyping() {
+  const container = $("messages");
+  const typing = document.createElement("div");
+
+  typing.className = "message assistant typing";
+  typing.textContent = "NOVA is thinking...";
+
+  container.appendChild(typing);
+  container.scrollTop = container.scrollHeight;
+
+  return typing;
 }
 
-function memoryContext() {
-  return memories.slice(-10).map(item =>
-    "- " + item.title + ": " + item.content
-  ).join("\n");
+function getSavedMemoryContext() {
+  return readStorage(MEMORY_KEY)
+    .slice(-10)
+    .map(item => item.text)
+    .join("\n");
 }
 
 async function sendMessage() {
-  if (busy) return;
+  if (isSending) return;
 
   const input = $("messageInput");
   const userText = input.value.trim();
 
-  if (!userText) return;
+  if (!userText && attachments.length === 0) return;
 
-  input.value = "";
-  input.style.height = "40px";
+  const currentAttachments = [...attachments];
+  const imageUrls = currentAttachments
+    .filter(item => item.type === "image")
+    .map(item => item.url);
 
-  addMessage("user", userText);
+  let documentText = "";
 
-  const context = memoryContext();
-
-  const actualMessage = context
-    ? "Optional saved project context:\n" + context +
-      "\n\nUser message:\n" + userText
-    : userText;
-
-  conversation.push({
-    role:"user",
-    content:actualMessage
+  currentAttachments.forEach(item => {
+    if (item.extractedText) {
+      documentText +=
+        `\n\n[Attached file: ${item.name}]\n${item.extractedText}`;
+    }
   });
 
-  conversation = conversation.slice(-30);
+  let messageForAI = userText || "Please examine my attached document.";
 
-  const output = addMessage("assistant", "NOVA is thinking...");
-  setBusy(true);
+  if (documentText) {
+    messageForAI +=
+      "\n\nPlease use the following extracted file content to answer my question:\n" +
+      documentText;
+  }
+
+  if (imageUrls.length) {
+    messageForAI +=
+      "\n\nNote: The user attached image file(s). " +
+      "The current backend may not support image understanding.";
+  }
+
+  const displayText = userText ||
+    (currentAttachments.length
+      ? "Attached " + currentAttachments.map(item => item.name).join(", ")
+      : "");
+
+  addMessage("user", displayText, imageUrls);
+
+  conversation.push({
+    role: "user",
+    content: messageForAI
+  });
+
+  input.value = "";
+  input.style.height = "auto";
+
+  clearAttachments();
+
+  isSending = true;
+  $("sendButton").disabled = true;
+
+  const typing = addTyping();
 
   try {
-    const response = await fetch(API_URL + "/chat", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({messages:conversation})
+    const memoryContext = getSavedMemoryContext();
+
+    let messagesToSend = conversation.slice(-12);
+
+    if (memoryContext) {
+      messagesToSend = [
+        {
+          role: "system",
+          content:
+            "You are NOVA AI, a helpful and clear AI assistant. " +
+            "Use these saved project memories when relevant:\n" +
+            memoryContext
+        },
+        ...messagesToSend
+      ];
+    }
+
+    const response = await fetch(`${API_URL}/chat`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        messages: messagesToSend
+      })
     });
 
-    const data = await response.json();
+    const result = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      throw new Error(data.error || data.message || "HTTP " + response.status);
+      throw new Error(
+        result.error || result.message ||
+        `Server error ${response.status}`
+      );
     }
 
     const reply =
-      data.reply ||
-      data.response ||
-      data.result?.response ||
-      data.result?.reply;
+      result.reply ||
+      result.response ||
+      result.result?.response ||
+      result.result?.reply;
 
-    if (typeof reply !== "string" || !reply.trim()) {
-      throw new Error("The AI returned an empty response.");
+    if (!reply || typeof reply !== "string") {
+      throw new Error("The AI server returned an empty response.");
     }
 
-    output.innerHTML = formatMessage(reply);
+    typing.remove();
 
     conversation.push({
-      role:"assistant",
-      content:reply
+      role: "assistant",
+      content: reply
     });
 
-    conversation = conversation.slice(-30);
+    addMessage("assistant", reply);
 
   } catch (error) {
-    output.textContent =
-      "NOVA could not connect to the AI server.\n\n" + error.message;
+    typing.remove();
 
-    console.error("NOVA error:", error);
+    const errorText =
+      "I couldn't get a response from the AI server.\n\n" +
+      "Error: " + error.message;
+
+    addMessage("assistant", errorText);
+
   } finally {
-    setBusy(false);
-    input.focus();
+    isSending = false;
+    $("sendButton").disabled = false;
+    $("messageInput").focus();
+    updateThinkingStats();
   }
 }
 
@@ -246,274 +280,451 @@ $("messageInput").addEventListener("keydown", event => {
 });
 
 $("messageInput").addEventListener("input", event => {
-  event.target.style.height = "40px";
+  event.target.style.height = "auto";
   event.target.style.height =
-    Math.min(event.target.scrollHeight, 150) + "px";
+    Math.min(event.target.scrollHeight, 160) + "px";
 });
 
-document.querySelectorAll(".suggestion").forEach(button => {
+$("newChat").addEventListener("click", () => {
+  conversation = [];
+  attachments = [];
+
+  $("messages").innerHTML = "";
+  $("welcome").style.display = "";
+  clearAttachments();
+
+  $("messageInput").value = "";
+  openPage("chat");
+});
+
+/* SUGGESTION BUTTONS */
+
+document.querySelectorAll(".suggestion-card").forEach(button => {
   button.addEventListener("click", () => {
     $("messageInput").value = button.dataset.prompt;
     sendMessage();
   });
 });
 
-/* MEMORY */
+/* FILE UPLOAD */
 
-function renderMemories() {
-  const list = $("memoryList");
-  list.innerHTML = "";
+$("uploadButton").addEventListener("click", () => {
+  $("fileInput").click();
+});
 
-  if (!memories.length) {
-    list.innerHTML = '<div class="empty-state">No saved memories yet.</div>';
+$("fileInput").addEventListener("change", async event => {
+  const files = Array.from(event.target.files || []);
+
+  for (const file of files) {
+    try {
+      await processFile(file);
+    } catch (error) {
+      alert(`${file.name}: ${error.message}`);
+    }
   }
 
-  memories.forEach(memory => {
-    const card = document.createElement("div");
-    card.className = "item-card";
+  event.target.value = "";
+  renderAttachments();
+});
 
-    const title = document.createElement("h4");
-    title.textContent = memory.title;
+async function processFile(file) {
+  const maxSize = 8 * 1024 * 1024;
 
-    const content = document.createElement("p");
-    content.textContent = memory.content;
+  if (file.size > maxSize) {
+    throw new Error("Maximum file size is 8 MB.");
+  }
 
-    const actions = document.createElement("div");
-    actions.className = "item-actions";
-
-    const remove = document.createElement("button");
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => {
-      memories = memories.filter(item => item.id !== memory.id);
-      save(STORAGE.memories, memories);
-      renderMemories();
-      updateStats();
-    });
-
-    actions.appendChild(remove);
-    card.append(title, content, actions);
-    list.appendChild(card);
-  });
-
-  updateStats();
-}
-
-$("saveMemory").addEventListener("click", () => {
-  const title = $("memoryTitle").value.trim();
-  const content = $("memoryText").value.trim();
-
-  if (!title || !content) {
-    alert("Enter a title and memory first.");
+  if (attachments.some(item => item.name === file.name)) {
     return;
   }
 
-  memories.push({
-    id:Date.now(),
-    title,
-    content
+  const extension = file.name.split(".").pop().toLowerCase();
+
+  const item = {
+    name: file.name,
+    type: "document",
+    extractedText: "",
+    url: null
+  };
+
+  if (file.type.startsWith("image/")) {
+    item.type = "image";
+    item.url = URL.createObjectURL(file);
+    item.extractedText = "";
+    attachments.push(item);
+    return;
+  }
+
+  if (extension === "pdf" || file.type === "application/pdf") {
+    if (!window.pdfjsLib) {
+      throw new Error("PDF reader could not load. Check your internet connection.");
+    }
+
+    const buffer = await file.arrayBuffer();
+
+    const pdf = await pdfjsLib.getDocument({
+      data: new Uint8Array(buffer)
+    }).promise;
+
+    let extracted = "";
+
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+      const page = await pdf.getPage(pageNumber);
+      const content = await page.getTextContent();
+
+      const pageText = content.items
+        .map(part => part.str)
+        .join(" ");
+
+      extracted += `\n[Page ${pageNumber}]\n${pageText}`;
+
+      if (extracted.length > 20000) {
+        extracted = extracted.slice(0, 20000);
+        extracted += "\n[Document text shortened due to size]";
+        break;
+      }
+    }
+
+    if (!extracted.trim()) {
+      throw new Error("No selectable text found in this PDF.");
+    }
+
+    item.extractedText = extracted;
+    attachments.push(item);
+    return;
+  }
+
+  const supportedExtensions = ["txt", "md", "csv", "json"];
+
+  if (supportedExtensions.includes(extension) ||
+      file.type.startsWith("text/")) {
+    const text = await file.text();
+
+    item.extractedText = text.slice(0, 20000);
+
+    if (text.length > 20000) {
+      item.extractedText += "\n[File shortened due to size]";
+    }
+
+    attachments.push(item);
+    return;
+  }
+
+  throw new Error("Unsupported file type. Try PDF, TXT, MD, CSV, JSON or an image.");
+}
+
+function renderAttachments() {
+  const container = $("attachmentList");
+  container.innerHTML = "";
+
+  attachments.forEach((item, index) => {
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+
+    const icon = item.type === "image" ? "🖼️" :
+      item.name.toLowerCase().endsWith(".pdf") ? "📕" : "📄";
+
+    chip.innerHTML = `
+      <span>${icon}</span>
+      <span class="file-name">${escapeHTML(item.name)}</span>
+      <button type="button" aria-label="Remove ${escapeHTML(item.name)}">×</button>
+    `;
+
+    chip.querySelector("button").addEventListener("click", () => {
+      removeAttachment(index);
+    });
+
+    container.appendChild(chip);
+  });
+}
+
+function removeAttachment(index) {
+  const item = attachments[index];
+
+  if (item?.url) {
+    URL.revokeObjectURL(item.url);
+  }
+
+  attachments.splice(index, 1);
+  renderAttachments();
+}
+
+function clearAttachments() {
+  attachments.forEach(item => {
+    if (item.url) URL.revokeObjectURL(item.url);
   });
 
-  save(STORAGE.memories, memories);
+  attachments = [];
+  renderAttachments();
+}
 
-  $("memoryTitle").value = "";
-  $("memoryText").value = "";
+/* MICROPHONE */
 
-  renderMemories();
-  alert("Memory saved.");
-});
+const SpeechRecognition =
+  window.SpeechRecognition || window.webkitSpeechRecognition;
 
-$("clearMemories").addEventListener("click", () => {
-  if (!memories.length) return;
+if (SpeechRecognition) {
+  recognition = new SpeechRecognition();
+  recognition.lang = "en-IN";
+  recognition.continuous = false;
+  recognition.interimResults = true;
 
-  if (!confirm("Delete all saved memories?")) return;
+  recognition.onstart = () => {
+    $("micButton").classList.add("recording");
+    $("voiceStatus").textContent = "Listening...";
+  };
 
-  memories = [];
-  save(STORAGE.memories, memories);
+  recognition.onresult = event => {
+    let finalText = "";
+    let interimText = "";
 
-  renderMemories();
-  renderThinkingMap();
-});
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) {
+        finalText += event.results[i][0].transcript;
+      } else {
+        interimText += event.results[i][0].transcript;
+      }
+    }
+
+    if (finalText) {
+      const input = $("messageInput");
+      input.value = (input.value + " " + finalText).trim();
+      input.dispatchEvent(new Event("input"));
+    }
+
+    $("voiceStatus").textContent =
+      interimText ? "Hearing: " + interimText : "Voice captured";
+  };
+
+  recognition.onerror = event => {
+    $("voiceStatus").textContent =
+      event.error === "not-allowed"
+        ? "Microphone permission denied"
+        : "Voice input error: " + event.error;
+  };
+
+  recognition.onend = () => {
+    $("micButton").classList.remove("recording");
+
+    setTimeout(() => {
+      $("voiceStatus").textContent = "";
+    }, 2500);
+  };
+
+  $("micButton").addEventListener("click", () => {
+    try {
+      recognition.start();
+    } catch {
+      recognition.stop();
+    }
+  });
+
+  $("voiceSupport").textContent = "AVAILABLE";
+  $("voiceSupport").className = "good";
+
+} else {
+  $("voiceSupport").textContent = "NOT SUPPORTED";
+  $("voiceSupport").className = "muted";
+
+  $("micButton").addEventListener("click", () => {
+    alert("Voice input is not supported in this browser. Try Chrome.");
+  });
+}
 
 /* THINKING MAP */
 
-function getTopics(text) {
-  const ignored = new Set([
-    "this","that","with","from","your","have","what",
-    "when","where","which","about","there","their",
-    "then","them","will","would","could","should",
-    "into","also","some","more","because"
-  ]);
-
-  return [...new Set(
-    text.toLowerCase().match(/[a-z0-9]{4,}/g) || []
-  )].filter(word => !ignored.has(word));
+function updateThinkingStats() {
+  const questions = conversation.filter(item => item.role === "user").length;
+  $("thinkingMessages").textContent = conversation.length;
+  $("thinkingQuestions").textContent = questions;
+  $("thinkingMemories").textContent = readStorage(MEMORY_KEY).length;
 }
 
-function renderThinkingMap() {
-  const area = $("thinkingContent");
-  updateStats();
+function renderThinking() {
+  updateThinkingStats();
 
-  if (!memories.length) {
-    area.innerHTML = `
-      <div style="font-size:35px">✧</div>
-      <h3>Your Thinking Map is ready</h3>
-      <p>Save a memory to begin connecting related ideas.</p>
-      <button class="primary-button" id="firstMemory">Add memory</button>
-    `;
+  const container = $("thinkingContent");
+  const userMessages = conversation.filter(item => item.role === "user");
 
-    $("firstMemory").addEventListener("click", () => showPage("memory"));
+  if (!userMessages.length) {
+    container.textContent =
+      "Start chatting with NOVA to build your Thinking Map.";
     return;
   }
 
-  const groups = {};
-
-  memories.forEach(memory => {
-    getTopics(memory.title + " " + memory.content).forEach(topic => {
-      if (!groups[topic]) groups[topic] = [];
-      groups[topic].push(memory.title);
-    });
-  });
-
-  const sorted = Object.entries(groups)
-    .sort((a,b) => b[1].length - a[1].length)
-    .slice(0,20);
-
-  area.innerHTML = `
-    <div class="item-list">
-      <div class="item-card">
-        <h4>✦ Knowledge overview</h4>
-        <p>${memories.length} saved memories found.</p>
-      </div>
-      ${sorted.map(([topic, related]) => `
-        <div class="item-card">
-          <h4>◇ ${escapeHTML(topic)}</h4>
-          <p>Related memories: ${related.map(escapeHTML).join(", ")}</p>
-        </div>
-      `).join("")}
-    </div>
-    <p class="muted">These are suggested keyword connections, not verified knowledge relationships.</p>
-  `;
+  container.innerHTML = userMessages.map(item =>
+    `<div class="item-card"><p>${escapeHTML(item.content.slice(0, 180))}</p></div>`
+  ).join("");
 }
 
-/* MISSIONS */
-
-function renderMissions() {
-  const list = $("missionList");
-  list.innerHTML = "";
-
-  if (!missions.length) {
-    list.innerHTML = '<div class="empty-state">No missions created yet.</div>';
-  }
-
-  missions.forEach(mission => {
-    const card = document.createElement("div");
-    card.className = "item-card";
-
-    const title = document.createElement("h4");
-    title.textContent = mission.title;
-
-    const description = document.createElement("p");
-    description.textContent = mission.done
-      ? "✓ Completed"
-      : "◷ In progress";
-
-    const actions = document.createElement("div");
-    actions.className = "item-actions";
-
-    const toggle = document.createElement("button");
-    toggle.textContent = mission.done ? "Reopen" : "Complete";
-
-    toggle.addEventListener("click", () => {
-      mission.done = !mission.done;
-      save(STORAGE.missions, missions);
-      renderMissions();
-    });
-
-    const remove = document.createElement("button");
-    remove.textContent = "Delete";
-
-    remove.addEventListener("click", () => {
-      missions = missions.filter(item => item.id !== mission.id);
-      save(STORAGE.missions, missions);
-      renderMissions();
-    });
-
-    actions.append(toggle, remove);
-    card.append(title, description, actions);
-    list.appendChild(card);
-  });
-
-  updateStats();
-}
+/* MISSION MODE */
 
 $("addMission").addEventListener("click", () => {
-  const title = $("missionInput").value.trim();
+  const input = $("missionInput");
+  const value = input.value.trim();
 
-  if (!title) {
-    alert("Enter a mission name.");
-    return;
-  }
+  if (!value) return;
+
+  const missions = readStorage(MISSION_KEY);
 
   missions.push({
-    id:Date.now(),
-    title,
-    done:false
+    id: Date.now(),
+    title: value,
+    completed: false
   });
 
-  save(STORAGE.missions, missions);
-  $("missionInput").value = "";
+  saveStorage(MISSION_KEY, missions);
+  input.value = "";
   renderMissions();
 });
 
-$("missionInput").addEventListener("keydown", event => {
-  if (event.key === "Enter") $("addMission").click();
+function renderMissions() {
+  const missions = readStorage(MISSION_KEY);
+  const container = $("missionList");
+
+  if (!missions.length) {
+    container.innerHTML =
+      '<div class="empty-state">No missions yet. Create your first mission above.</div>';
+    return;
+  }
+
+  container.innerHTML = missions.map(mission => `
+    <div class="item-card ${mission.completed ? "completed" : ""}">
+      <p class="item-title">${escapeHTML(mission.title)}</p>
+      <div>
+        <button data-complete="${mission.id}">
+          ${mission.completed ? "Undo" : "Complete"}
+        </button>
+        <button data-delete="${mission.id}">Delete</button>
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll("[data-complete]").forEach(button => {
+    button.addEventListener("click", () => {
+      const list = readStorage(MISSION_KEY);
+      const item = list.find(m => m.id === Number(button.dataset.complete));
+
+      if (item) item.completed = !item.completed;
+
+      saveStorage(MISSION_KEY, list);
+      renderMissions();
+    });
+  });
+
+  container.querySelectorAll("[data-delete]").forEach(button => {
+    button.addEventListener("click", () => {
+      const list = readStorage(MISSION_KEY)
+        .filter(m => m.id !== Number(button.dataset.delete));
+
+      saveStorage(MISSION_KEY, list);
+      renderMissions();
+    });
+  });
+}
+
+/* PROJECT MEMORY */
+
+$("saveMemory").addEventListener("click", () => {
+  const input = $("memoryInput");
+  const value = input.value.trim();
+
+  if (!value) return;
+
+  const memories = readStorage(MEMORY_KEY);
+
+  memories.push({
+    id: Date.now(),
+    text: value
+  });
+
+  saveStorage(MEMORY_KEY, memories);
+  input.value = "";
+  renderMemories();
+  updateThinkingStats();
 });
 
-/* STATS */
+function renderMemories() {
+  const memories = readStorage(MEMORY_KEY);
+  const container = $("memoryList");
 
-function updateStats() {
-  $("memoryCount").textContent = memories.length;
-  $("projectCount").textContent =
-    new Set(memories.map(item => item.title)).size;
-  $("missionCount").textContent = missions.length;
+  if (!memories.length) {
+    container.innerHTML =
+      '<div class="empty-state">No saved memories yet.</div>';
+    return;
+  }
+
+  container.innerHTML = memories.map(memory => `
+    <div class="item-card">
+      <p>${escapeHTML(memory.text)}</p>
+      <button data-delete-memory="${memory.id}">Delete</button>
+    </div>
+  `).join("");
+
+  container.querySelectorAll("[data-delete-memory]").forEach(button => {
+    button.addEventListener("click", () => {
+      const updated = readStorage(MEMORY_KEY)
+        .filter(item => item.id !== Number(button.dataset.deleteMemory));
+
+      saveStorage(MEMORY_KEY, updated);
+      renderMemories();
+      updateThinkingStats();
+    });
+  });
 }
 
-/* BACKEND CONNECTION */
+/* BACKEND STATUS */
 
-async function testConnection() {
-  $("backendStatus").textContent = "Checking...";
-  $("connectionMessage").textContent = "Testing NOVA backend...";
+$("testBackend").addEventListener("click", async () => {
+  const button = $("testBackend");
+  const status = $("backendStatus");
+  const details = $("backendDetails");
+
+  button.disabled = true;
+  button.textContent = "Testing...";
+  status.textContent = "CHECKING";
+  status.className = "muted";
+  details.textContent = "";
 
   try {
-    const response = await fetch(API_URL);
-    const data = await response.json();
+    const response = await fetch(API_URL, {
+      method: "GET"
+    });
 
-    if (!response.ok || data.success === false) {
-      throw new Error("Backend returned an error.");
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
     }
 
-    $("backendStatus").textContent = "Connected";
-    $("backendStatus").style.color = "#43e5a0";
-
-    $("connectionMessage").textContent =
-      "Backend responded successfully. " +
-      (data.version || "");
+    status.textContent = "ONLINE";
+    status.className = "good";
+    details.textContent =
+      `Connected to ${result.name || "NOVA backend"} · ` +
+      `Version ${result.version || "Unknown"}`;
 
   } catch (error) {
-    $("backendStatus").textContent = "Connection issue";
-    $("backendStatus").style.color = "#ff8c9d";
-    $("connectionMessage").textContent = error.message;
+    status.textContent = "OFFLINE / ERROR";
+    status.className = "muted";
+    details.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Test backend connection";
   }
+});
+
+/* INITIALIZE */
+
+$("pdfSupport").textContent =
+  window.pdfjsLib ? "AVAILABLE" : "NOT LOADED";
+
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 }
 
-$("testConnection").addEventListener("click", testConnection);
-$("refreshMap").addEventListener("click", renderThinkingMap);
-
-/* START */
-
-renderMemories();
 renderMissions();
-renderThinkingMap();
-testConnection();
+renderMemories();
+updateThinkingStats();
 
-console.log("NOVA AI V19 ready.");
+console.log("NOVA AI V21 frontend initialized.");
