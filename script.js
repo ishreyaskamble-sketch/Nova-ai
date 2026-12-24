@@ -1,140 +1,179 @@
-/* ==========================================
-   NOVA AI — FRONTEND
-   Developer: Shreyas Kamble
-   ========================================== */
+/* =========================================
+   NOVA AI — V12 FORMATTING EDITION
+   Markdown + KaTeX + Code Highlighting
+   Cloudflare Workers AI
+========================================= */
 
 const API_URL = "https://nova-ai-backend.ishreyaskamble.workers.dev/";
 
-const app = document.getElementById("novaApp");
-const composer = document.getElementById("composer");
-const input = document.getElementById("messageInput");
-const messagesElement = document.getElementById("messages");
-const welcomeScreen = document.getElementById("welcomeScreen");
-const historyBox = document.getElementById("historyBox");
-const chatScroll = document.getElementById("chatScroll");
-const sendButton = document.getElementById("sendButton");
-const stopButton = document.getElementById("stopButton");
-const fileInput = document.getElementById("fileInput");
-const attachmentPreview = document.getElementById("attachmentPreview");
-const attachmentName = document.getElementById("attachmentName");
+const STORAGE_KEY = "nova_v12_conversations";
 
-const STORAGE_KEY = "nova_rebuild_chats_v1";
-const THEME_KEY = "nova_rebuild_theme_v1";
+const $ = id => document.getElementById(id);
 
-let chats = loadChats();
+const messagesBox = $("messages");
+const input = $("messageInput");
+const sendButton = $("sendButton");
+const stopButton = $("stopButton");
+const welcome = $("welcome");
+const historyList = $("historyList");
+const chatArea = $("chatArea");
+
+let conversations = [];
 let currentChatId = null;
+let currentMessages = [];
 let controller = null;
 let isGenerating = false;
-let attachedText = null;
-let attachedFileName = "";
-let recognition = null;
+let lastQuestion = "";
 
-function makeId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+/* =========================================
+   MARKDOWN CONFIGURATION
+========================================= */
+
+if (window.marked) {
+  marked.setOptions({
+    gfm: true,
+    breaks: true,
+    headerIds: false
+  });
 }
 
-function loadChats() {
+/* =========================================
+   STORAGE
+========================================= */
+
+function saveConversations() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(conversations)
+    );
+  } catch (error) {
+    console.error("Storage error:", error);
   }
 }
 
-function saveChats() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+function loadConversations() {
+  try {
+    conversations = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || "[]"
+    );
+
+    if (!Array.isArray(conversations)) {
+      conversations = [];
+    }
+  } catch {
+    conversations = [];
+  }
+
+  renderHistory();
 }
 
-function getCurrentChat() {
-  return chats.find(chat => chat.id === currentChatId);
-}
-
-function createChat() {
+function createConversation() {
   const chat = {
-    id: makeId(),
+    id: Date.now().toString(),
     title: "New conversation",
     messages: [],
     updatedAt: Date.now()
   };
 
-  chats.unshift(chat);
+  conversations.unshift(chat);
+
   currentChatId = chat.id;
-  saveChats();
-  renderChat();
+  currentMessages = chat.messages;
+
+  saveConversations();
   renderHistory();
-  input.focus();
+  renderMessages();
+
+  return chat;
 }
 
-function ensureChat() {
-  if (!getCurrentChat()) createChat();
-  return getCurrentChat();
+function getCurrentChat() {
+  return conversations.find(
+    chat => chat.id === currentChatId
+  );
 }
+
+/* =========================================
+   HISTORY
+========================================= */
 
 function renderHistory() {
-  historyBox.innerHTML = "";
+  historyList.innerHTML = "";
 
-  if (!chats.length) {
-    historyBox.innerHTML = '<div class="history-empty">Your conversations will appear here.</div>';
-    return;
-  }
+  conversations.forEach(chat => {
+    const button = document.createElement("button");
 
-  chats.forEach(chat => {
-    const row = document.createElement("div");
-    row.className = "history-item";
+    button.className =
+      "history-item" +
+      (chat.id === currentChatId ? " active" : "");
 
-    const open = document.createElement("button");
-    open.className = "history-open" + (chat.id === currentChatId ? " selected" : "");
-    open.textContent = chat.title || "New conversation";
-    open.title = chat.title || "New conversation";
-    open.addEventListener("click", () => {
-      if (isGenerating) stopGeneration();
-      currentChatId = chat.id;
-      renderChat();
-      renderHistory();
-      closeSidebar();
+    button.textContent = "◈ " + chat.title;
+    button.title = chat.title;
+
+    button.addEventListener("click", () => {
+      if (isGenerating) return;
+      openConversation(chat.id);
     });
 
-    const menu = document.createElement("button");
-    menu.className = "history-menu";
-    menu.textContent = "···";
-    menu.title = "Conversation options";
-    menu.addEventListener("click", () => {
-      const choice = prompt(
-        "Type R to rename this chat or D to delete it.",
-        "R"
-      );
-
-      if (!choice) return;
-
-      if (choice.toLowerCase() === "r") {
-        const newName = prompt("Enter a new conversation name:", chat.title);
-        if (newName && newName.trim()) {
-          chat.title = newName.trim().slice(0, 70);
-          saveChats();
-          renderHistory();
-        }
-      } else if (choice.toLowerCase() === "d") {
-        if (confirm("Delete this conversation?")) {
-          chats = chats.filter(item => item.id !== chat.id);
-          if (currentChatId === chat.id) {
-            currentChatId = chats[0]?.id || null;
-          }
-          saveChats();
-          if (!currentChatId) createChat();
-          else renderChat();
-          renderHistory();
-        }
-      }
-    });
-
-    row.append(open, menu);
-    historyBox.appendChild(row);
+    historyList.appendChild(button);
   });
 }
 
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
+function openConversation(id) {
+  const chat = conversations.find(c => c.id === id);
+
+  if (!chat) return;
+
+  currentChatId = id;
+  currentMessages = chat.messages;
+
+  renderHistory();
+  renderMessages();
+
+  $("sidebar").classList.remove("open");
+}
+
+function updateChatTitle(question) {
+  const chat = getCurrentChat();
+
+  if (!chat) return;
+
+  if (chat.messages.filter(m => m.role === "user").length === 1) {
+    chat.title = question.slice(0, 35) +
+      (question.length > 35 ? "..." : "");
+  }
+
+  chat.updatedAt = Date.now();
+
+  conversations.sort((a, b) => b.updatedAt - a.updatedAt);
+
+  saveConversations();
+  renderHistory();
+}
+
+/* =========================================
+   SAFE MARKDOWN RENDERING
+========================================= */
+
+function formatAIResponse(text) {
+  if (typeof text !== "string") {
+    return "";
+  }
+
+  if (!window.marked || !window.DOMPurify) {
+    return escapeHTML(text).replace(/\n/g, "<br>");
+  }
+
+  const rawHTML = marked.parse(text);
+
+  return DOMPurify.sanitize(rawHTML, {
+    USE_PROFILES: { html: true }
+  });
+}
+
+function escapeHTML(text) {
+  return String(text).replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -143,477 +182,402 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function formatMessage(text) {
-  let safe = escapeHTML(text);
+/* =========================================
+   MATH RENDERING
+========================================= */
 
-  const codeBlocks = [];
-  safe = safe.replace(/```([\s\S]*?)```/g, (_, code) => {
-    const token = `%%CODEBLOCK${codeBlocks.length}%%`;
-    codeBlocks.push(`<pre><code>${code.trim()}</code></pre>`);
-    return token;
-  });
+function renderMath(element) {
+  if (!window.renderMathInElement) return;
 
-  safe = safe.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-  safe = safe.replace(/^### (.+)$/gm, "<h3>$1</h3>");
-  safe = safe.replace(/^## (.+)$/gm, "<h2>$1</h2>");
-  safe = safe.replace(/^# (.+)$/gm, "<h1>$1</h1>");
-  safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-  safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
-
-  const lines = safe.split("\n");
-  const output = [];
-  let listOpen = false;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    if (/^[-*] /.test(trimmed)) {
-      if (!listOpen) {
-        output.push("<ul>");
-        listOpen = true;
-      }
-      output.push(`<li>${trimmed.slice(2)}</li>`);
-    } else {
-      if (listOpen) {
-        output.push("</ul>");
-        listOpen = false;
-      }
-
-      if (!trimmed) {
-        output.push("");
-      } else if (/^<h[1-3]>/.test(trimmed) || /^%%CODEBLOCK\d+%%$/.test(trimmed)) {
-        output.push(trimmed);
-      } else {
-        output.push(`<p>${trimmed}</p>`);
-      }
-    }
+  try {
+    renderMathInElement(element, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "$", right: "$", display: false }
+      ],
+      throwOnError: false,
+      strict: "ignore",
+      ignoredTags: [
+        "script", "noscript", "style",
+        "textarea", "pre", "code"
+      ]
+    });
+  } catch (error) {
+    console.error("Math rendering error:", error);
   }
-
-  if (listOpen) output.push("</ul>");
-
-  let html = output.join("");
-  codeBlocks.forEach((block, index) => {
-    html = html.replace(`%%CODEBLOCK${index}%%`, block);
-  });
-
-  return html;
 }
 
-function addMessage(role, content) {
-  const chat = ensureChat();
-  chat.messages.push({ role, content, time: Date.now() });
-  chat.updatedAt = Date.now();
+/* =========================================
+   CODE HIGHLIGHTING
+========================================= */
 
-  if (role === "user" && chat.title === "New conversation") {
-    chat.title = content.replace(/\s+/g, " ").slice(0, 42) || "New conversation";
-  }
+function highlightCode(element) {
+  if (!window.hljs) return;
 
-  saveChats();
-  renderHistory();
-  renderChat();
+  element.querySelectorAll("pre code").forEach(block => {
+    try {
+      hljs.highlightElement(block);
+    } catch (error) {
+      console.error("Highlight error:", error);
+    }
+  });
 }
 
-function renderChat() {
-  const chat = getCurrentChat();
+/* =========================================
+   MESSAGE CREATION
+========================================= */
 
-  messagesElement.innerHTML = "";
+function createMessageElement(role, text, index) {
+  const wrapper = document.createElement("article");
 
-  if (!chat || !chat.messages.length) {
-    welcomeScreen.hidden = false;
-    return;
+  wrapper.className = "message " + role;
+
+  const header = document.createElement("div");
+  header.className = "message-header";
+
+  const avatar = document.createElement("div");
+  avatar.className = "message-avatar";
+  avatar.textContent = role === "user" ? "S" : "✦";
+
+  const name = document.createElement("span");
+  name.textContent = role === "user" ? "You" : "NOVA AI";
+
+  header.append(avatar, name);
+
+  const body = document.createElement("div");
+  body.className = "message-body";
+
+  if (role === "assistant") {
+    body.innerHTML = formatAIResponse(text);
+
+    renderMath(body);
+    highlightCode(body);
+  } else {
+    body.textContent = text;
   }
 
-  welcomeScreen.hidden = true;
+  wrapper.append(header, body);
 
-  chat.messages.forEach((message, index) => {
-    const row = document.createElement("article");
-    row.className = `message-row ${message.role}`;
+  if (role === "assistant") {
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
 
-    const avatar = document.createElement("div");
-    avatar.className = "message-avatar";
-    avatar.textContent = message.role === "user" ? "Y" : "✦";
+    const copy = document.createElement("button");
+    copy.textContent = "Copy";
 
-    const content = document.createElement("div");
-    content.className = "message-content";
-
-    const author = document.createElement("div");
-    author.className = "message-author";
-    author.textContent = message.role === "user" ? "You" : "NOVA";
-
-    const text = document.createElement("div");
-    text.className = "message-text";
-    text.innerHTML = formatMessage(message.content);
-
-    content.append(author, text);
-
-    if (message.role === "assistant") {
-      const actions = document.createElement("div");
-      actions.className = "message-actions";
-
-      const copy = document.createElement("button");
-      copy.className = "message-action";
-      copy.textContent = "Copy";
-      copy.addEventListener("click", () => copyText(message.content, copy));
-
-      const read = document.createElement("button");
-      read.className = "message-action";
-      read.textContent = "Read aloud";
-      read.addEventListener("click", () => speakText(message.content));
-
-      actions.append(copy, read);
-
-      if (index === chat.messages.length - 1) {
-        const regenerate = document.createElement("button");
-        regenerate.className = "message-action";
-        regenerate.textContent = "Regenerate";
-        regenerate.addEventListener("click", regenerateLastAnswer);
-        actions.appendChild(regenerate);
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = "Copied!";
+        setTimeout(() => copy.textContent = "Copy", 1500);
+      } catch {
+        copy.textContent = "Copy unavailable";
       }
+    });
 
-      content.appendChild(actions);
+    actions.appendChild(copy);
+
+    if (index === currentMessages.length - 1) {
+      const regenerate = document.createElement("button");
+      regenerate.textContent = "↻ Regenerate";
+
+      regenerate.addEventListener("click", regenerateAnswer);
+
+      actions.appendChild(regenerate);
     }
 
-    row.append(avatar, content);
-    messagesElement.appendChild(row);
+    wrapper.appendChild(actions);
+  }
+
+  return wrapper;
+}
+
+/* =========================================
+   RENDER ALL MESSAGES
+========================================= */
+
+function renderMessages() {
+  messagesBox.innerHTML = "";
+
+  welcome.style.display =
+    currentMessages.length === 0 ? "block" : "none";
+
+  currentMessages.forEach((message, index) => {
+    messagesBox.appendChild(
+      createMessageElement(
+        message.role,
+        message.content,
+        index
+      )
+    );
   });
 
   scrollToBottom();
-}
-
-function showTyping() {
-  const row = document.createElement("div");
-  row.className = "message-row assistant";
-  row.id = "typingRow";
-  row.innerHTML = `
-    <div class="message-avatar">✦</div>
-    <div class="message-content">
-      <div class="message-author">NOVA</div>
-      <div class="typing-indicator"><span></span><span></span><span></span></div>
-    </div>`;
-  messagesElement.appendChild(row);
-  scrollToBottom();
-}
-
-function removeTyping() {
-  document.getElementById("typingRow")?.remove();
 }
 
 function scrollToBottom() {
   requestAnimationFrame(() => {
-    chatScroll.scrollTop = chatScroll.scrollHeight;
+    chatArea.scrollTop = chatArea.scrollHeight;
   });
 }
 
-function setGenerating(value) {
-  isGenerating = value;
-  sendButton.disabled = value;
-  stopButton.hidden = !value;
-  sendButton.innerHTML = value ? "…" : "<span>↑</span>";
+/* =========================================
+   LOADING INDICATOR
+========================================= */
+
+function showLoading() {
+  const loading = document.createElement("div");
+
+  loading.id = "novaLoading";
+  loading.className = "message";
+
+  loading.innerHTML = `
+    <div class="message-header">
+      <div class="message-avatar">✦</div>
+      <span>NOVA AI</span>
+    </div>
+    <div class="typing">NOVA is thinking...</div>
+  `;
+
+  messagesBox.appendChild(loading);
+  scrollToBottom();
 }
 
-function extractAnswer(data) {
+function hideLoading() {
+  $("novaLoading")?.remove();
+}
+
+/* =========================================
+   RESPONSE EXTRACTION
+========================================= */
+
+function extractResponse(data) {
   if (typeof data === "string") return data;
 
-  const candidates = [
-    data?.response,
-    data?.answer,
-    data?.text,
-    data?.output,
-    data?.result?.response,
-    data?.result?.answer,
-    data?.result?.output,
-    data?.result?.text,
-    data?.choices?.[0]?.message?.content,
-    data?.result?.choices?.[0]?.message?.content
-  ];
+  if (typeof data?.response === "string") {
+    return data.response;
+  }
 
-  const answer = candidates.find(value => typeof value === "string" && value.trim());
-  return answer || "";
+  if (typeof data?.reply === "string") {
+    return data.reply;
+  }
+
+  if (typeof data?.answer === "string") {
+    return data.answer;
+  }
+
+  if (typeof data?.result === "string") {
+    return data.result;
+  }
+
+  if (data?.choices?.[0]?.message?.content) {
+    return data.choices[0].message.content;
+  }
+
+  if (Array.isArray(data?.content)) {
+    return data.content
+      .map(item => item.text || "")
+      .join("\n");
+  }
+
+  return "";
 }
 
-async function requestAI() {
-  const chat = getCurrentChat();
-  if (!chat) return;
+/* =========================================
+   SEND MESSAGE
+========================================= */
 
+async function sendMessage(retry = false) {
+  if (isGenerating) return;
+
+  const question = retry
+    ? lastQuestion
+    : input.value.trim();
+
+  if (!question) return;
+
+  if (!retry) {
+    currentMessages.push({
+      role: "user",
+      content: question
+    });
+
+    lastQuestion = question;
+
+    updateChatTitle(question);
+
+    input.value = "";
+    input.style.height = "auto";
+  }
+
+  renderMessages();
+
+  isGenerating = true;
   controller = new AbortController();
-  setGenerating(true);
-  showTyping();
+
+  sendButton.disabled = true;
+  stopButton.classList.add("visible");
+
+  showLoading();
 
   try {
-    const conversation = chat.messages.slice(-12).map(message => ({
+    const apiMessages = currentMessages.map(message => ({
       role: message.role,
       content: message.content
     }));
 
     const response = await fetch(API_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+
+      headers: {
+        "Content-Type": "application/json"
+      },
+
       body: JSON.stringify({
-        messages: conversation,
-        stream: false
+        messages: apiMessages
       }),
+
       signal: controller.signal
     });
 
-    const raw = await response.text();
+    const data = await response.json();
 
-    if (!response.ok) {
-      let detail = raw;
-      try {
-        const errorData = JSON.parse(raw);
-        detail = errorData.error || errorData.message || raw;
-      } catch {}
-      throw new Error(`Server error ${response.status}: ${detail}`);
+    if (!response.ok || data.success === false) {
+      throw new Error(
+        data.error ||
+        data.details ||
+        `Server error ${response.status}`
+      );
     }
 
-    let data;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      throw new Error("The server did not return valid JSON.");
+    const answer = extractResponse(data);
+
+    if (!answer.trim()) {
+      throw new Error("AI returned an empty response.");
     }
 
-    const answer = extractAnswer(data);
+    currentMessages.push({
+      role: "assistant",
+      content: answer
+    });
 
-    if (!answer) {
-      throw new Error("The server returned an empty answer. Check your Cloudflare Worker response format.");
+    const chat = getCurrentChat();
+
+    if (chat) {
+      chat.messages = currentMessages;
+      chat.updatedAt = Date.now();
     }
 
-    removeTyping();
-    addMessage("assistant", answer);
+    saveConversations();
+    renderMessages();
 
   } catch (error) {
-    removeTyping();
+    if (error.name === "AbortError") {
+      return;
+    }
 
-    if (error.name === "AbortError") return;
+    console.error("NOVA error:", error);
 
-    addMessage(
-      "assistant",
-      `I couldn't get a response from the AI server.\n\n**Error:** ${error.message}\n\nCheck that your Cloudflare Worker is deployed and that its POST endpoint accepts a JSON body containing a \`messages\` array.`
-    );
+    const errorMessage =
+      "I couldn't get a response from the AI server.\n\n" +
+      "**Error:** " + error.message +
+      "\n\nPlease check your Worker connection and try again.";
+
+    currentMessages.push({
+      role: "assistant",
+      content: errorMessage
+    });
+
+    renderMessages();
+    saveConversations();
+
   } finally {
+    hideLoading();
+
+    isGenerating = false;
     controller = null;
-    setGenerating(false);
+
+    sendButton.disabled = false;
+    stopButton.classList.remove("visible");
+
+    input.focus();
   }
 }
 
-function stopGeneration() {
-  if (controller) controller.abort();
-  removeTyping();
-  setGenerating(false);
-}
+/* =========================================
+   REGENERATE
+========================================= */
 
-async function sendMessage(textOverride) {
+function regenerateAnswer() {
   if (isGenerating) return;
 
-  let text = (typeof textOverride === "string" ? textOverride : input.value).trim();
+  const last = currentMessages[currentMessages.length - 1];
 
-  if (attachedText) {
-    const fileContext = `\n\n[Attached text file: ${attachedFileName}]\n${attachedText}`;
-    text = (text || "Please read this attached text file and help me understand it.") + fileContext;
+  if (last?.role === "assistant") {
+    currentMessages.pop();
   }
 
-  if (!text) return;
+  const previous = currentMessages[currentMessages.length - 1];
 
-  ensureChat();
-  addMessage("user", text);
+  if (previous?.role !== "user") return;
 
-  input.value = "";
-  input.style.height = "auto";
-  clearAttachment();
+  lastQuestion = previous.content;
 
-  await requestAI();
+  sendMessage(true);
 }
 
-async function regenerateLastAnswer() {
-  if (isGenerating) return;
+/* =========================================
+   STOP GENERATION
+========================================= */
 
-  const chat = getCurrentChat();
-  if (!chat || !chat.messages.length) return;
-
-  if (chat.messages[chat.messages.length - 1].role === "assistant") {
-    chat.messages.pop();
+stopButton.addEventListener("click", () => {
+  if (controller) {
+    controller.abort();
   }
-
-  if (chat.messages[chat.messages.length - 1]?.role !== "user") return;
-
-  saveChats();
-  renderChat();
-  await requestAI();
-}
-
-async function copyText(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
-    if (button) {
-      const old = button.textContent;
-      button.textContent = "Copied!";
-      setTimeout(() => button.textContent = old, 1200);
-    }
-  } catch {
-    alert("Copy failed. Please select and copy the text manually.");
-  }
-}
-
-function getTranscript() {
-  const chat = getCurrentChat();
-  if (!chat) return "NOVA AI conversation";
-
-  return [
-    `NOVA AI — ${chat.title}`,
-    `Created by Shreyas Kamble`,
-    "",
-    ...chat.messages.map(message =>
-      `${message.role === "user" ? "YOU" : "NOVA"}:\n${message.content}\n`
-    )
-  ].join("\n");
-}
-
-function downloadChat() {
-  const blob = new Blob([getTranscript()], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "nova-conversation.txt";
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-async function shareChat() {
-  const text = getTranscript();
-
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: "NOVA AI conversation", text });
-    } catch (error) {
-      if (error.name !== "AbortError") copyText(text);
-    }
-  } else {
-    await copyText(text);
-    alert("Conversation copied. You can paste it into a message or document.");
-  }
-}
-
-function setTheme(theme) {
-  const dark = theme === "dark";
-  app.classList.toggle("dark", dark);
-  document.getElementById("themeIcon").textContent = dark ? "☀" : "☾";
-  document.getElementById("themeLabel").textContent = dark ? "Light appearance" : "Dark appearance";
-  localStorage.setItem(THEME_KEY, theme);
-}
-
-function toggleTheme() {
-  setTheme(app.classList.contains("dark") ? "light" : "dark");
-}
-
-function openSidebar() {
-  app.classList.add("sidebar-open");
-}
-
-function closeSidebar() {
-  app.classList.remove("sidebar-open");
-}
-
-function clearAttachment() {
-  attachedText = null;
-  attachedFileName = "";
-  fileInput.value = "";
-  attachmentPreview.hidden = true;
-}
-
-function handleFile(file) {
-  if (!file) return;
-
-  if (!file.name.toLowerCase().endsWith(".txt") && file.type !== "text/plain") {
-    alert("This version supports .txt text files only.");
-    return;
-  }
-
-  if (file.size > 500000) {
-    alert("Please choose a text file smaller than 500 KB.");
-    return;
-  }
-
-  const reader = new FileReader();
-
-  reader.onload = () => {
-    attachedText = String(reader.result || "");
-    attachedFileName = file.name;
-    attachmentName.textContent = file.name;
-    attachmentPreview.hidden = false;
-  };
-
-  reader.onerror = () => alert("Could not read that file.");
-  reader.readAsText(file);
-}
-
-function speakText(text) {
-  if (!("speechSynthesis" in window)) {
-    alert("Read aloud is not supported in this browser.");
-    return;
-  }
-
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1;
-  window.speechSynthesis.speak(utterance);
-}
-
-function startVoiceInput() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-  if (!SpeechRecognition) {
-    alert("Voice input is not supported in this browser. Try a recent version of Chrome.");
-    return;
-  }
-
-  if (recognition) {
-    recognition.stop();
-    recognition = null;
-    document.getElementById("voiceButton").classList.remove("listening");
-    return;
-  }
-
-  recognition = new SpeechRecognition();
-  recognition.lang = "en-IN";
-  recognition.interimResults = true;
-  recognition.continuous = false;
-
-  const voiceButton = document.getElementById("voiceButton");
-  voiceButton.classList.add("listening");
-
-  recognition.onresult = event => {
-    let transcript = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      transcript += event.results[i][0].transcript;
-    }
-    input.value = transcript;
-    input.dispatchEvent(new Event("input"));
-  };
-
-  recognition.onerror = () => {
-    voiceButton.classList.remove("listening");
-    recognition = null;
-  };
-
-  recognition.onend = () => {
-    voiceButton.classList.remove("listening");
-    recognition = null;
-  };
-
-  recognition.start();
-}
-
-/* Event listeners */
-
-composer.addEventListener("submit", event => {
-  event.preventDefault();
-  sendMessage();
 });
 
-input.addEventListener("input", () => {
-  input.style.height = "auto";
-  input.style.height = Math.min(input.scrollHeight, 150) + "px";
+/* =========================================
+   NEW CHAT
+========================================= */
+
+function newChat() {
+  if (isGenerating) return;
+
+  createConversation();
+
+  $("sidebar").classList.remove("open");
+  input.focus();
+}
+
+$("newChat").addEventListener("click", newChat);
+
+$("clearButton").addEventListener("click", () => {
+  if (isGenerating) return;
+
+  if (!currentChatId) return;
+
+  currentMessages = [];
+
+  const chat = getCurrentChat();
+
+  if (chat) {
+    chat.messages = [];
+    chat.title = "New conversation";
+  }
+
+  saveConversations();
+  renderMessages();
+  renderHistory();
+});
+
+/* =========================================
+   SEND BUTTON
+========================================= */
+
+sendButton.addEventListener("click", () => {
+  sendMessage();
 });
 
 input.addEventListener("keydown", event => {
@@ -623,68 +587,67 @@ input.addEventListener("keydown", event => {
   }
 });
 
-document.getElementById("newChat").addEventListener("click", () => {
-  if (isGenerating) stopGeneration();
-  createChat();
-  closeSidebar();
+input.addEventListener("input", () => {
+  input.style.height = "auto";
+
+  input.style.height =
+    Math.min(input.scrollHeight, 150) + "px";
 });
 
-document.getElementById("homeButton").addEventListener("click", () => {
-  if (isGenerating) stopGeneration();
-  if (!getCurrentChat()) createChat();
-  else renderChat();
-  closeSidebar();
-});
+/* =========================================
+   SUGGESTIONS
+========================================= */
 
-document.getElementById("themeToggle").addEventListener("click", toggleTheme);
-document.getElementById("openSidebar").addEventListener("click", openSidebar);
-document.getElementById("closeSidebar").addEventListener("click", closeSidebar);
-document.getElementById("sidebarBackdrop").addEventListener("click", closeSidebar);
-
-document.getElementById("stopButton").addEventListener("click", stopGeneration);
-document.getElementById("downloadChat").addEventListener("click", downloadChat);
-document.getElementById("shareChat").addEventListener("click", shareChat);
-
-document.getElementById("attachButton").addEventListener("click", () => fileInput.click());
-fileInput.addEventListener("change", event => handleFile(event.target.files[0]));
-document.getElementById("removeAttachment").addEventListener("click", clearAttachment);
-document.getElementById("voiceButton").addEventListener("click", startVoiceInput);
-
-document.getElementById("searchChats").addEventListener("click", () => {
-  const query = prompt("Search your conversations:");
-  if (!query) return;
-
-  const matches = chats.filter(chat =>
-    chat.title.toLowerCase().includes(query.toLowerCase()) ||
-    chat.messages.some(message => message.content.toLowerCase().includes(query.toLowerCase()))
-  );
-
-  if (!matches.length) {
-    alert("No matching conversations found.");
-    return;
-  }
-
-  currentChatId = matches[0].id;
-  renderChat();
-  renderHistory();
-  closeSidebar();
-});
-
-document.querySelectorAll(".suggestion-card").forEach(card => {
-  card.addEventListener("click", () => {
-    sendMessage(card.dataset.prompt || "");
+document.querySelectorAll("[data-prompt]").forEach(button => {
+  button.addEventListener("click", () => {
+    input.value = button.dataset.prompt;
+    sendMessage();
   });
 });
 
-/* Start NOVA */
+/* =========================================
+   THEME
+========================================= */
 
-setTheme(localStorage.getItem(THEME_KEY) || "light");
+$("themeButton").addEventListener("click", () => {
+  document.body.classList.toggle("light");
 
-if (chats.length) {
-  currentChatId = chats[0].id;
-} else {
-  createChat();
-}
+  try {
+    localStorage.setItem(
+      "nova_theme",
+      document.body.classList.contains("light")
+        ? "light"
+        : "dark"
+    );
+  } catch {}
+});
 
-renderHistory();
-renderChat();
+/* =========================================
+   MOBILE SIDEBAR
+========================================= */
+
+$("menuButton").addEventListener("click", () => {
+  $("sidebar").classList.toggle("open");
+});
+
+/* =========================================
+   INITIALIZATION
+========================================= */
+
+window.addEventListener("load", () => {
+  loadConversations();
+
+  const savedTheme = localStorage.getItem("nova_theme");
+
+  if (savedTheme === "light") {
+    document.body.classList.add("light");
+  }
+
+  if (conversations.length > 0) {
+    openConversation(conversations[0].id);
+  } else {
+    createConversation();
+  }
+
+  input.focus();
+});
