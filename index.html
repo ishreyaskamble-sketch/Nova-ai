@@ -1,167 +1,495 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#ffffff">
-  <title>NOVA AI — Intelligence Workspace</title>
-  <link rel="stylesheet" href="./style.css?v=21">
+  <meta name="theme-color" content="#080b16">
+  <meta name="description" content="NOVA AI — Your intelligent creative workspace.">
+  <title>NOVA AI — Evolution V23</title>
+
+  <link rel="stylesheet" href="style.css?v=23">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
-<body>
-<div class="app">
 
+<body>
+
+<div class="app-shell">
+
+  <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
+
     <div class="brand">
-      <div class="brand-symbol">✦</div>
-      <div class="brand-name"><strong>NOVA <span>AI</span></strong></div>
+      <div class="brand-logo">N</div>
+      <div class="brand-info">
+        <h2>NOVA<span>AI</span></h2>
+        <small>EVOLUTION V23</small>
+      </div>
     </div>
 
-    <button class="new-chat" id="newChat">＋ New conversation</button>
+    <div class="sidebar-section">
+      <p class="sidebar-label">WORKSPACE</p>
 
-    <div class="nav-label">WORKSPACE</div>
-    <nav class="nav">
-      <button class="nav-item active" data-page="chat"><span>◈</span> AI Chat</button>
-      <button class="nav-item" data-page="thinking"><span>✧</span> Thinking Map</button>
-      <button class="nav-item" data-page="missions"><span>◎</span> Mission Mode</button>
-    </nav>
+      <button class="nav-item active" data-page="chat">
+        <span>✦</span> AI Studio
+      </button>
 
-    <div class="nav-label">INTELLIGENCE</div>
-    <nav class="nav">
-      <button class="nav-item" data-page="memory"><span>▤</span> Project Memory</button>
-      <button class="nav-item" data-page="status"><span>ⓘ</span> System Status</button>
-    </nav>
+      <button class="nav-item" data-page="thinking">
+        <span>◈</span> Intelligence Center
+      </button>
 
-    <div class="sidebar-footer">● NOVA SYSTEM READY</div>
+      <button class="nav-item" data-page="missions">
+        <span>◎</span> Mission Control
+      </button>
+
+      <button class="nav-item" data-page="memory">
+        <span>▤</span> Project Memory
+      </button>
+    </div>
+
+    <div class="sidebar-section">
+      <p class="sidebar-label">EVOLUTION</p>
+
+      <button class="nav-item" data-page="evolution">
+        <span>⟳</span> Evolution Lab
+      </button>
+
+      <button class="nav-item" data-page="status">
+        <span>⌘</span> System Monitor
+      </button>
+    </div>
+
+    <div class="sidebar-bottom">
+      <div class="connection-card">
+        <span class="online-dot"></span>
+        <div>
+          <strong>NOVA CORE</strong>
+          <small id="connectionStatus">Checking connection...</small>
+        </div>
+      </div>
+
+      <div class="profile">
+        <div class="profile-avatar">S</div>
+        <div>
+          <strong>Shreyas</strong>
+          <small>Developer</small>
+        </div>
+        <span class="profile-menu">⋯</span>
+      </div>
+    </div>
+
   </aside>
 
-  <main class="main">
+  <!-- MAIN AREA -->
+  <main class="main-area">
+
+    <!-- TOPBAR -->
     <header class="topbar">
-      <div>
-        <h2 id="pageTitle">AI Chat</h2>
-        <p id="pageSubtitle">Your intelligent workspace</p>
+      <div class="topbar-left">
+        <button class="icon-button mobile-menu" id="menuToggle" aria-label="Toggle menu">☰</button>
+        <div>
+          <div class="breadcrumb">NOVA AI <span>/</span> <strong id="pageTitle">AI Studio</strong></div>
+          <div class="topbar-subtitle">Your intelligent workspace</div>
+        </div>
       </div>
-      <div class="online"><span></span> SYSTEM ONLINE</div>
+
+      <div class="topbar-right">
+        <div class="system-pill">
+          <span class="online-dot"></span>
+          <span id="topStatus">CORE ONLINE</span>
+        </div>
+        <button class="icon-button" id="newChatButton" title="New chat">＋</button>
+      </div>
     </header>
 
-    <!-- CHAT PAGE -->
-    <section class="page active-page" id="page-chat">
-      <div class="welcome" id="welcome">
-        <div class="orb">✦</div>
-        <div class="eyebrow">NEXT GENERATION INTELLIGENCE</div>
-        <h1>Think beyond<br><span>the ordinary.</span></h1>
-        <p>I'm NOVA. Ask questions, explore ideas, build projects and solve problems.</p>
+    <!-- PAGE CONTENT -->
+    <div class="page-container">
 
-        <div class="suggestions">
-          <button class="suggestion-card" data-prompt="Explain a difficult computer science concept simply.">
-            <span>✧</span><strong>Learn something</strong>
-            <small>Explore difficult topics</small>
-          </button>
-          <button class="suggestion-card" data-prompt="Help me plan and build a new technology project.">
-            <span>⌘</span><strong>Build a project</strong>
-            <small>Turn ideas into plans</small>
-          </button>
-          <button class="suggestion-card" data-prompt="Give me a challenging logical reasoning problem.">
-            <span>◇</span><strong>Challenge me</strong>
-            <small>Test your thinking</small>
-          </button>
+      <!-- AI STUDIO -->
+      <section class="page active" id="page-chat">
+
+        <div class="studio-layout">
+
+          <div class="chat-main">
+
+            <div class="welcome-area" id="welcomeArea">
+              <div class="hero-orb">
+                <div class="orb-core">N</div>
+                <div class="orb-ring ring-one"></div>
+                <div class="orb-ring ring-two"></div>
+              </div>
+
+              <div class="hero-tag">✦ INTELLIGENCE REIMAGINED</div>
+
+              <h1>Welcome to <span>NOVA</span></h1>
+
+              <p>Your ideas. Your questions. Your next evolution.</p>
+
+              <div class="suggestion-grid">
+                <button class="suggestion-card" data-prompt="Explain a difficult science topic with examples.">
+                  <span>◈</span>
+                  <strong>Learn something</strong>
+                  <small>Explore science and technology</small>
+                </button>
+
+                <button class="suggestion-card" data-prompt="Help me build an advanced website with complete code.">
+                  <span>⌘</span>
+                  <strong>Build something</strong>
+                  <small>Create with AI assistance</small>
+                </button>
+
+                <button class="suggestion-card" data-prompt="Give me an original futuristic invention idea.">
+                  <span>✧</span>
+                  <strong>Discover ideas</strong>
+                  <small>Think beyond the ordinary</small>
+                </button>
+
+                <button class="suggestion-card" data-prompt="Give me a challenging mathematics problem and solve it step by step.">
+                  <span>∑</span>
+                  <strong>Solve a problem</strong>
+                  <small>Explore mathematics and logic</small>
+                </button>
+              </div>
+            </div>
+
+            <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+
+            <div class="chat-input-area">
+              <div class="input-tools">
+                <button class="tool-button active" id="chatModeButton">✦ Chat</button>
+                <button class="tool-button" id="imageModeButton">▧ Image</button>
+                <span class="input-tool-spacer"></span>
+                <span class="input-hint">NOVA AI V23</span>
+              </div>
+
+              <div class="composer">
+                <textarea
+                  id="userInput"
+                  placeholder="Ask NOVA anything..."
+                  rows="1"
+                  aria-label="Message NOVA"
+                ></textarea>
+
+                <div class="composer-bottom">
+                  <div class="composer-actions">
+                    <label class="icon-button" for="fileInput" title="Attach a file">＋</label>
+                    <input type="file" id="fileInput" hidden accept=".txt,.md,.csv,.json,.pdf,image/*">
+                    <button class="icon-button" id="voiceButton" title="Voice input">🎙</button>
+                  </div>
+
+                  <button class="send-button" id="sendButton">
+                    <span>Send</span>
+                    <span>↑</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="composer-footer">
+                <span id="fileStatus">Ready for your next idea.</span>
+                <span>AI can make mistakes. Verify important information.</span>
+              </div>
+            </div>
+
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="messages" id="messages" aria-live="polite"></div>
+      <!-- INTELLIGENCE CENTER -->
+      <section class="page" id="page-thinking">
 
-      <div class="composer-area">
-        <div class="attachment-list" id="attachmentList"></div>
+        <div class="page-heading">
+          <div>
+            <div class="section-eyebrow">NOVA INTELLIGENCE</div>
+            <h1>Intelligence Center</h1>
+            <p>Explore NOVA's activity and response performance.</p>
+          </div>
+          <div class="heading-icon">◈</div>
+        </div>
 
-        <div class="composer">
-          <div class="composer-tools">
-            <button class="tool-button" id="uploadButton" title="Attach files" aria-label="Attach files">＋</button>
-            <input id="fileInput" type="file" hidden multiple
-              accept=".txt,.md,.csv,.json,.pdf,image/*">
-            <button class="tool-button" id="micButton" title="Voice input" aria-label="Voice input">🎤</button>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span>MESSAGES</span>
+            <strong id="thinkingMessages">0</strong>
+            <small>Total conversations</small>
           </div>
 
-          <textarea id="messageInput" rows="1"
-            placeholder="Ask NOVA anything..." aria-label="Message NOVA"></textarea>
+          <div class="stat-card">
+            <span>MISSIONS</span>
+            <strong id="thinkingMissions">0</strong>
+            <small>Tracked projects</small>
+          </div>
 
-          <button class="send-button" id="sendButton" title="Send message" aria-label="Send message">↑</button>
+          <div class="stat-card">
+            <span>MEMORIES</span>
+            <strong id="thinkingMemories">0</strong>
+            <small>Saved locally</small>
+          </div>
+
+          <div class="stat-card">
+            <span>CORE STATUS</span>
+            <strong id="thinkingStatus">--</strong>
+            <small>Backend connection</small>
+          </div>
         </div>
-        <div class="composer-footer">
-          <span>✦ NOVA INTELLIGENCE</span>
-          <span id="voiceStatus"></span>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Activity Overview</h3>
+              <p>Your NOVA workspace activity.</p>
+            </div>
+            <span class="card-icon">◈</span>
+          </div>
+          <div id="thinkingActivity" class="activity-panel">
+            <p>No activity information yet.</p>
+          </div>
         </div>
-        <p class="disclaimer">NOVA can make mistakes. Verify important information.</p>
-      </div>
-    </section>
 
-    <!-- THINKING MAP -->
-    <section class="page" id="page-thinking">
-      <div class="section-heading">
-        <h1>Thinking Map</h1>
-        <p>Explore the topics and connections in this conversation.</p>
-      </div>
-      <div class="stats">
-        <div class="stat-card"><span>Messages</span><strong id="thinkingMessages">0</strong></div>
-        <div class="stat-card"><span>User questions</span><strong id="thinkingQuestions">0</strong></div>
-        <div class="stat-card"><span>Saved memories</span><strong id="thinkingMemories">0</strong></div>
-      </div>
-      <div class="panel">
-        <h3>Conversation activity</h3>
-        <div id="thinkingContent" class="empty-state">Start chatting with NOVA to build your Thinking Map.</div>
-      </div>
-    </section>
-
-    <!-- MISSIONS -->
-    <section class="page" id="page-missions">
-      <div class="section-heading">
-        <h1>Mission Mode</h1>
-        <p>Create goals and track your progress.</p>
-      </div>
-      <div class="panel">
-        <h3>Create a mission</h3>
-        <div class="form-row">
-          <input id="missionInput" class="full-input" placeholder="Enter your mission...">
-          <button id="addMission">＋ Add mission</button>
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Intelligence Notes</h3>
+              <p>Important information about your AI workspace.</p>
+            </div>
+          </div>
+          <div id="thinkingNotes" class="notes-panel">
+            NOVA is ready to assist with your projects.
+          </div>
         </div>
-      </div>
-      <div id="missionList"></div>
-    </section>
 
-    <!-- MEMORY -->
-    <section class="page" id="page-memory">
-      <div class="section-heading">
-        <h1>Project Memory</h1>
-        <p>Save useful notes for future conversations on this device.</p>
-      </div>
-      <div class="panel">
-        <h3>Save a memory</h3>
-        <textarea id="memoryInput" class="full-input" rows="3" placeholder="Write a project note or useful detail..."></textarea>
-        <button id="saveMemory">Save memory</button>
-      </div>
-      <div id="memoryList"></div>
-    </section>
+      </section>
 
-    <!-- STATUS -->
-    <section class="page" id="page-status">
-      <div class="section-heading">
-        <h1>System Status</h1>
-        <p>Check the connection to your NOVA AI backend.</p>
-      </div>
-      <div class="panel">
-        <div class="system-row"><span>Frontend</span><strong class="good">ONLINE</strong></div>
-        <div class="system-row"><span>Voice input</span><strong id="voiceSupport">CHECKING</strong></div>
-        <div class="system-row"><span>PDF extraction</span><strong id="pdfSupport">CHECKING</strong></div>
-        <div class="system-row"><span>AI backend</span><strong id="backendStatus">NOT CHECKED</strong></div>
-        <button id="testBackend">Test backend connection</button>
-        <p id="backendDetails" class="muted"></p>
-      </div>
-    </section>
+      <!-- MISSION CONTROL -->
+      <section class="page" id="page-missions">
 
-    <footer class="main-footer">NOVA AI · Developed by Shreyas Kamble</footer>
+        <div class="page-heading">
+          <div>
+            <div class="section-eyebrow">PROJECT MANAGEMENT</div>
+            <h1>Mission Control</h1>
+            <p>Organize your ideas and track your progress.</p>
+          </div>
+          <div class="heading-icon">◎</div>
+        </div>
+
+        <div class="mission-create content-card">
+          <h3>Create a mission</h3>
+          <div class="mission-form">
+            <input id="missionInput" type="text" placeholder="Enter a new mission...">
+            <button id="addMissionButton" class="primary-button">＋ Create</button>
+          </div>
+        </div>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Your missions</h3>
+              <p>Projects saved in this browser.</p>
+            </div>
+            <span id="missionCount" class="count-label">0 missions</span>
+          </div>
+          <div id="missionList" class="mission-list">
+            <p class="empty-state">No missions created yet.</p>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- PROJECT MEMORY -->
+      <section class="page" id="page-memory">
+
+        <div class="page-heading">
+          <div>
+            <div class="section-eyebrow">LOCAL KNOWLEDGE</div>
+            <h1>Project Memory</h1>
+            <p>Save useful project information for future chats.</p>
+          </div>
+          <div class="heading-icon">▤</div>
+        </div>
+
+        <div class="content-card">
+          <h3>Save a memory</h3>
+          <textarea id="memoryInput" placeholder="Write something NOVA should use as project context..."></textarea>
+          <button id="saveMemoryButton" class="primary-button">＋ Save Memory</button>
+        </div>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Saved memories</h3>
+              <p>Manage your locally stored project notes.</p>
+            </div>
+            <span id="memoryCount" class="count-label">0 memories</span>
+          </div>
+          <div id="memoryList" class="memory-list">
+            <p class="empty-state">No memories saved yet.</p>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- EVOLUTION LAB -->
+      <section class="page" id="page-evolution">
+
+        <div class="page-heading">
+          <div>
+            <div class="section-eyebrow">EXPERIMENTAL SYSTEM</div>
+            <h1>Evolution Lab</h1>
+            <p>Analyse, test and improve NOVA through controlled updates.</p>
+          </div>
+          <div class="heading-icon evolution-icon">⟳</div>
+        </div>
+
+        <div class="evolution-banner">
+          <div class="evolution-glow">⟳</div>
+          <div>
+            <span class="section-eyebrow">CONTROLLED SELF-IMPROVEMENT</span>
+            <h2>Build the next NOVA.</h2>
+            <p>Discover issues, propose improvements and test updates before approval.</p>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span>VERSION</span>
+            <strong>V23</strong>
+            <small>Evolution interface</small>
+          </div>
+
+          <div class="stat-card">
+            <span>UPDATE MODE</span>
+            <strong>SAFE</strong>
+            <small>Approval required</small>
+          </div>
+
+          <div class="stat-card">
+            <span>TEST ENVIRONMENT</span>
+            <strong id="testStatus">READY</strong>
+            <small>Local interface status</small>
+          </div>
+        </div>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Improvement requests</h3>
+              <p>Describe what you want NOVA to improve.</p>
+            </div>
+          </div>
+
+          <textarea id="evolutionInput" placeholder="Example: Improve response speed, fix a chat error, or add a new feature..."></textarea>
+
+          <button id="analyzeEvolutionButton" class="primary-button">
+            ✦ Analyse Improvement
+          </button>
+
+          <div id="evolutionResults" class="evolution-results">
+            <p class="empty-state">Your improvement analysis will appear here.</p>
+          </div>
+        </div>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Update safety</h3>
+              <p>Every proposed change must pass review.</p>
+            </div>
+          </div>
+
+          <div class="safety-steps">
+            <div><span>01</span><strong>Analyse</strong><small>Identify the problem</small></div>
+            <div><span>02</span><strong>Propose</strong><small>Generate a suggested patch</small></div>
+            <div><span>03</span><strong>Test</strong><small>Check in isolation</small></div>
+            <div><span>04</span><strong>Approve</strong><small>You decide whether to apply it</small></div>
+          </div>
+
+          <p class="safety-note">NOVA cannot automatically deploy changes to its live backend. Review and approve updates yourself.</p>
+        </div>
+
+      </section>
+
+      <!-- SYSTEM MONITOR -->
+      <section class="page" id="page-status">
+
+        <div class="page-heading">
+          <div>
+            <div class="section-eyebrow">SYSTEM DIAGNOSTICS</div>
+            <h1>System Monitor</h1>
+            <p>Check your NOVA backend connection and configuration.</p>
+          </div>
+          <div class="heading-icon">⌘</div>
+        </div>
+
+        <div class="status-banner">
+          <span class="online-dot" id="statusDot"></span>
+          <div>
+            <strong id="serverStatus">Checking server...</strong>
+            <small id="serverMessage">Connecting to NOVA core.</small>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span>CHAT MODEL</span>
+            <strong class="model-name" id="chatModelStatus">--</strong>
+            <small>Cloudflare Workers AI</small>
+          </div>
+
+          <div class="stat-card">
+            <span>IMAGE MODEL</span>
+            <strong class="model-name" id="imageModelStatus">--</strong>
+            <small>Image generation</small>
+          </div>
+
+          <div class="stat-card">
+            <span>BACKEND VERSION</span>
+            <strong id="backendVersion">--</strong>
+            <small>Worker version</small>
+          </div>
+
+          <div class="stat-card">
+            <span>RESPONSE TIME</span>
+            <strong id="responseTime">--</strong>
+            <small>Connection check</small>
+          </div>
+        </div>
+
+        <div class="content-card">
+          <div class="card-heading">
+            <div>
+              <h3>Connection diagnostics</h3>
+              <p>Backend availability and basic system checks.</p>
+            </div>
+            <button id="refreshStatusButton" class="secondary-button">↻ Refresh</button>
+          </div>
+
+          <div id="diagnosticList" class="diagnostic-list">
+            <p>Waiting for diagnostics...</p>
+          </div>
+        </div>
+
+      </section>
+
+    </div>
+
+    <!-- GLOBAL FOOTER -->
+    <footer class="app-footer">
+      <span>✦ NOVA AI V23</span>
+      <span>Developed by Shreyas Kamble</span>
+      <span>EVOLVING INTELLIGENCE</span>
+    </footer>
+
   </main>
 </div>
 
-<script src="./script.js?v=21"></script>
+<!-- NOTIFICATION AREA -->
+<div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+<!-- SCRIPTS -->
+<script src="script.js?v=23"></script>
+
 </body>
 </html>
