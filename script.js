@@ -1,18 +1,17 @@
-
 /* =========================================
-   NOVA AI V21 — CHAT + VOICE + FILE UPLOAD
+   NOVA AI V22 — CHAT + IMAGE + VOICE + FILES
 ========================================= */
 
 const API_URL = "https://nova-ai-backend.ishreyaskamble.workers.dev";
-
 const MEMORY_KEY = "nova_v21_memories";
 const MISSION_KEY = "nova_v21_missions";
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 let conversation = [];
 let attachments = [];
 let isSending = false;
+let isGeneratingImage = false;
 let recognition = null;
 
 const pages = {
@@ -22,6 +21,8 @@ const pages = {
   memory: ["Project Memory", "Your saved project notes"],
   status: ["System Status", "Monitor your NOVA connection"]
 };
+
+/* STORAGE */
 
 function readStorage(key) {
   try {
@@ -76,7 +77,10 @@ function openPage(page) {
   });
 
   document.querySelectorAll(".page").forEach(section => {
-    section.classList.toggle("active-page", section.id === `page-${page}`);
+    section.classList.toggle(
+      "active-page",
+      section.id === `page-${page}`
+    );
   });
 
   $("pageTitle").textContent = pages[page][0];
@@ -87,7 +91,7 @@ function openPage(page) {
   if (page === "memory") renderMemories();
 }
 
-/* CHAT */
+/* CHAT DISPLAY */
 
 function addMessage(role, text, imageUrls = []) {
   const welcome = $("welcome");
@@ -139,15 +143,238 @@ function getSavedMemoryContext() {
     .join("\n");
 }
 
+/* =========================================
+   AI IMAGE GENERATION
+========================================= */
+
+(function setupImageGeneration() {
+  const sendButton = $("sendButton");
+  const input = $("messageInput");
+
+  if (!sendButton || !input) {
+    console.warn("NOVA image controls not found.");
+    return;
+  }
+
+  const style = document.createElement("style");
+  style.id = "nova-image-styles";
+
+  style.textContent = `
+    .nova-image-button {
+      border: 1px solid var(--border-color, #777);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-right: 8px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+      background: var(--card-bg, #f2f2f2);
+      color: var(--text-color, #222);
+    }
+
+    .nova-image-button:disabled {
+      opacity: .55;
+      cursor: wait;
+    }
+
+    .nova-generated-image {
+      display: block;
+      width: min(100%, 720px);
+      height: auto;
+      border-radius: 14px;
+      margin-top: 12px;
+      border: 1px solid rgba(128,128,128,.25);
+    }
+
+    .nova-image-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .nova-image-actions button {
+      border: 1px solid rgba(128,128,128,.35);
+      border-radius: 9px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font: inherit;
+    }
+  `;
+
+  document.head.appendChild(style);
+
+  const imageButton = document.createElement("button");
+
+  imageButton.type = "button";
+  imageButton.id = "generateImageButton";
+  imageButton.className = "nova-image-button";
+  imageButton.textContent = "🎨 Create Image";
+
+  sendButton.insertAdjacentElement("beforebegin", imageButton);
+
+  async function generateImage(promptOverride = "") {
+    if (isGeneratingImage) return;
+
+    const prompt = (promptOverride || input.value).trim();
+
+    if (!prompt) {
+      input.focus();
+      input.placeholder = "Describe the image you want...";
+      return;
+    }
+
+    isGeneratingImage = true;
+
+    imageButton.disabled = true;
+    imageButton.textContent = "⏳ Generating...";
+    sendButton.disabled = true;
+
+    addMessage("user", "🎨 Generate an image: " + prompt);
+
+    const loading = addMessage(
+      "assistant",
+      "NOVA is creating your image. Please wait..."
+    );
+
+    input.value = "";
+    input.style.height = "auto";
+
+    try {
+      const response = await fetch(`${API_URL}/image`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          prompt,
+          width: 1024,
+          height: 768
+        })
+      });
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok || !result.success || !result.image) {
+        throw new Error(
+          result.details ||
+          result.error ||
+          `Image server error (${response.status})`
+        );
+      }
+
+      loading.remove();
+
+      const mimeType = result.mimeType || "image/png";
+
+      const imageData = result.image.startsWith("data:")
+        ? result.image
+        : `data:${mimeType};base64,${result.image}`;
+
+      const message = addMessage(
+        "assistant",
+        "Your image is ready!"
+      );
+
+      const image = document.createElement("img");
+
+      image.className = "nova-generated-image";
+      image.src = imageData;
+      image.alt = prompt;
+
+      message.appendChild(image);
+
+      const actions = document.createElement("div");
+      actions.className = "nova-image-actions";
+
+      const downloadButton = document.createElement("button");
+
+      downloadButton.type = "button";
+      downloadButton.textContent = "⬇ Save Image";
+
+      downloadButton.addEventListener("click", () => {
+        const link = document.createElement("a");
+
+        link.href = imageData;
+        link.download = `nova-image-${Date.now()}.png`;
+
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      });
+
+      actions.appendChild(downloadButton);
+      message.appendChild(actions);
+
+      $("messages").scrollTop = $("messages").scrollHeight;
+
+    } catch (error) {
+      loading.remove();
+
+      addMessage(
+        "assistant",
+        "Image generation failed.\n\n" +
+        "Error: " + error.message +
+        "\n\nCheck your Cloudflare /image endpoint."
+      );
+
+    } finally {
+      isGeneratingImage = false;
+      imageButton.disabled = false;
+      imageButton.textContent = "🎨 Create Image";
+      sendButton.disabled = isSending;
+      input.focus();
+    }
+  }
+
+  imageButton.addEventListener("click", () => generateImage());
+
+  // Allow chat to trigger image generation automatically.
+  window.novaGenerateImage = generateImage;
+
+  input.addEventListener("keydown", event => {
+    if (
+      event.key === "Enter" &&
+      event.shiftKey &&
+      event.ctrlKey
+    ) {
+      event.preventDefault();
+      generateImage();
+    }
+  });
+})();
+
+/* =========================================
+   NORMAL AI CHAT
+========================================= */
+
 async function sendMessage() {
   if (isSending) return;
 
   const input = $("messageInput");
   const userText = input.value.trim();
 
+  // Detect image requests typed directly into chat.
+  const imageRequest =
+    /^(?:please\s+)?(?:generate|create|draw|make)\s+(?:(?:me|an?)\s+)*(?:image|picture|photo|illustration|artwork)\b/i;
+
+  if (
+    userText &&
+    attachments.length === 0 &&
+    imageRequest.test(userText)
+  ) {
+    if (typeof window.novaGenerateImage === "function") {
+      await window.novaGenerateImage(
+        userText.replace(imageRequest, "").trim() || userText
+      );
+      return;
+    }
+  }
+
   if (!userText && attachments.length === 0) return;
 
   const currentAttachments = [...attachments];
+
   const imageUrls = currentAttachments
     .filter(item => item.type === "image")
     .map(item => item.url);
@@ -161,24 +388,23 @@ async function sendMessage() {
     }
   });
 
-  let messageForAI = userText || "Please examine my attached document.";
+  let messageForAI =
+    userText || "Please examine my attached document.";
 
   if (documentText) {
     messageForAI +=
-      "\n\nPlease use the following extracted file content to answer my question:\n" +
+      "\n\nPlease use the following file content:\n" +
       documentText;
   }
 
   if (imageUrls.length) {
     messageForAI +=
-      "\n\nNote: The user attached image file(s). " +
-      "The current backend may not support image understanding.";
+      "\n\nThe user attached image file(s). " +
+      "Image understanding may not be supported by this backend.";
   }
 
   const displayText = userText ||
-    (currentAttachments.length
-      ? "Attached " + currentAttachments.map(item => item.name).join(", ")
-      : "");
+    "Attached " + currentAttachments.map(item => item.name).join(", ");
 
   addMessage("user", displayText, imageUrls);
 
@@ -207,8 +433,8 @@ async function sendMessage() {
         {
           role: "system",
           content:
-            "You are NOVA AI, a helpful and clear AI assistant. " +
-            "Use these saved project memories when relevant:\n" +
+            "You are NOVA AI, a helpful AI assistant. " +
+            "Use these saved memories when relevant:\n" +
             memoryContext
         },
         ...messagesToSend
@@ -229,7 +455,8 @@ async function sendMessage() {
 
     if (!response.ok) {
       throw new Error(
-        result.error || result.message ||
+        result.error ||
+        result.message ||
         `Server error ${response.status}`
       );
     }
@@ -256,11 +483,11 @@ async function sendMessage() {
   } catch (error) {
     typing.remove();
 
-    const errorText =
+    addMessage(
+      "assistant",
       "I couldn't get a response from the AI server.\n\n" +
-      "Error: " + error.message;
-
-    addMessage("assistant", errorText);
+      "Error: " + error.message
+    );
 
   } finally {
     isSending = false;
@@ -269,6 +496,8 @@ async function sendMessage() {
     updateThinkingStats();
   }
 }
+
+/* CHAT BUTTONS */
 
 $("sendButton").addEventListener("click", sendMessage);
 
@@ -291,13 +520,14 @@ $("newChat").addEventListener("click", () => {
 
   $("messages").innerHTML = "";
   $("welcome").style.display = "";
+
   clearAttachments();
 
   $("messageInput").value = "";
   openPage("chat");
 });
 
-/* SUGGESTION BUTTONS */
+/* SUGGESTIONS */
 
 document.querySelectorAll(".suggestion-card").forEach(button => {
   button.addEventListener("click", () => {
@@ -306,7 +536,9 @@ document.querySelectorAll(".suggestion-card").forEach(button => {
   });
 });
 
-/* FILE UPLOAD */
+/* =========================================
+   FILE UPLOAD
+========================================= */
 
 $("uploadButton").addEventListener("click", () => {
   $("fileInput").click();
@@ -350,14 +582,13 @@ async function processFile(file) {
   if (file.type.startsWith("image/")) {
     item.type = "image";
     item.url = URL.createObjectURL(file);
-    item.extractedText = "";
     attachments.push(item);
     return;
   }
 
   if (extension === "pdf" || file.type === "application/pdf") {
     if (!window.pdfjsLib) {
-      throw new Error("PDF reader could not load. Check your internet connection.");
+      throw new Error("PDF reader could not load.");
     }
 
     const buffer = await file.arrayBuffer();
@@ -368,7 +599,11 @@ async function processFile(file) {
 
     let extracted = "";
 
-    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    for (
+      let pageNumber = 1;
+      pageNumber <= pdf.numPages;
+      pageNumber++
+    ) {
       const page = await pdf.getPage(pageNumber);
       const content = await page.getTextContent();
 
@@ -380,7 +615,7 @@ async function processFile(file) {
 
       if (extracted.length > 20000) {
         extracted = extracted.slice(0, 20000);
-        extracted += "\n[Document text shortened due to size]";
+        extracted += "\n[Document text shortened]";
         break;
       }
     }
@@ -396,21 +631,25 @@ async function processFile(file) {
 
   const supportedExtensions = ["txt", "md", "csv", "json"];
 
-  if (supportedExtensions.includes(extension) ||
-      file.type.startsWith("text/")) {
+  if (
+    supportedExtensions.includes(extension) ||
+    file.type.startsWith("text/")
+  ) {
     const text = await file.text();
 
     item.extractedText = text.slice(0, 20000);
 
     if (text.length > 20000) {
-      item.extractedText += "\n[File shortened due to size]";
+      item.extractedText += "\n[File shortened]";
     }
 
     attachments.push(item);
     return;
   }
 
-  throw new Error("Unsupported file type. Try PDF, TXT, MD, CSV, JSON or an image.");
+  throw new Error(
+    "Unsupported file type. Try PDF, TXT, MD, CSV, JSON or an image."
+  );
 }
 
 function renderAttachments() {
@@ -427,7 +666,7 @@ function renderAttachments() {
     chip.innerHTML = `
       <span>${icon}</span>
       <span class="file-name">${escapeHTML(item.name)}</span>
-      <button type="button" aria-label="Remove ${escapeHTML(item.name)}">×</button>
+      <button type="button" aria-label="Remove file">×</button>
     `;
 
     chip.querySelector("button").addEventListener("click", () => {
@@ -458,13 +697,17 @@ function clearAttachments() {
   renderAttachments();
 }
 
-/* MICROPHONE */
+/* =========================================
+   MICROPHONE
+========================================= */
 
 const SpeechRecognition =
-  window.SpeechRecognition || window.webkitSpeechRecognition;
+  window.SpeechRecognition ||
+  window.webkitSpeechRecognition;
 
 if (SpeechRecognition) {
   recognition = new SpeechRecognition();
+
   recognition.lang = "en-IN";
   recognition.continuous = false;
   recognition.interimResults = true;
@@ -478,7 +721,11 @@ if (SpeechRecognition) {
     let finalText = "";
     let interimText = "";
 
-    for (let i = event.resultIndex; i < event.results.length; i++) {
+    for (
+      let i = event.resultIndex;
+      i < event.results.length;
+      i++
+    ) {
       if (event.results[i].isFinal) {
         finalText += event.results[i][0].transcript;
       } else {
@@ -488,7 +735,10 @@ if (SpeechRecognition) {
 
     if (finalText) {
       const input = $("messageInput");
-      input.value = (input.value + " " + finalText).trim();
+
+      input.value =
+        (input.value + " " + finalText).trim();
+
       input.dispatchEvent(new Event("input"));
     }
 
@@ -527,24 +777,33 @@ if (SpeechRecognition) {
   $("voiceSupport").className = "muted";
 
   $("micButton").addEventListener("click", () => {
-    alert("Voice input is not supported in this browser. Try Chrome.");
+    alert("Voice input is not supported. Try Chrome.");
   });
 }
 
-/* THINKING MAP */
+/* =========================================
+   THINKING MAP
+========================================= */
 
 function updateThinkingStats() {
-  const questions = conversation.filter(item => item.role === "user").length;
+  const questions = conversation.filter(
+    item => item.role === "user"
+  ).length;
+
   $("thinkingMessages").textContent = conversation.length;
   $("thinkingQuestions").textContent = questions;
-  $("thinkingMemories").textContent = readStorage(MEMORY_KEY).length;
+  $("thinkingMemories").textContent =
+    readStorage(MEMORY_KEY).length;
 }
 
 function renderThinking() {
   updateThinkingStats();
 
   const container = $("thinkingContent");
-  const userMessages = conversation.filter(item => item.role === "user");
+
+  const userMessages = conversation.filter(
+    item => item.role === "user"
+  );
 
   if (!userMessages.length) {
     container.textContent =
@@ -557,7 +816,9 @@ function renderThinking() {
   ).join("");
 }
 
-/* MISSION MODE */
+/* =========================================
+   MISSION MODE
+========================================= */
 
 $("addMission").addEventListener("click", () => {
   const input = $("missionInput");
@@ -574,6 +835,7 @@ $("addMission").addEventListener("click", () => {
   });
 
   saveStorage(MISSION_KEY, missions);
+
   input.value = "";
   renderMissions();
 });
@@ -603,7 +865,10 @@ function renderMissions() {
   container.querySelectorAll("[data-complete]").forEach(button => {
     button.addEventListener("click", () => {
       const list = readStorage(MISSION_KEY);
-      const item = list.find(m => m.id === Number(button.dataset.complete));
+
+      const item = list.find(
+        m => m.id === Number(button.dataset.complete)
+      );
 
       if (item) item.completed = !item.completed;
 
@@ -614,8 +879,9 @@ function renderMissions() {
 
   container.querySelectorAll("[data-delete]").forEach(button => {
     button.addEventListener("click", () => {
-      const list = readStorage(MISSION_KEY)
-        .filter(m => m.id !== Number(button.dataset.delete));
+      const list = readStorage(MISSION_KEY).filter(
+        m => m.id !== Number(button.dataset.delete)
+      );
 
       saveStorage(MISSION_KEY, list);
       renderMissions();
@@ -623,7 +889,9 @@ function renderMissions() {
   });
 }
 
-/* PROJECT MEMORY */
+/* =========================================
+   PROJECT MEMORY
+========================================= */
 
 $("saveMemory").addEventListener("click", () => {
   const input = $("memoryInput");
@@ -639,7 +907,9 @@ $("saveMemory").addEventListener("click", () => {
   });
 
   saveStorage(MEMORY_KEY, memories);
+
   input.value = "";
+
   renderMemories();
   updateThinkingStats();
 });
@@ -663,17 +933,21 @@ function renderMemories() {
 
   container.querySelectorAll("[data-delete-memory]").forEach(button => {
     button.addEventListener("click", () => {
-      const updated = readStorage(MEMORY_KEY)
-        .filter(item => item.id !== Number(button.dataset.deleteMemory));
+      const updated = readStorage(MEMORY_KEY).filter(
+        item => item.id !== Number(button.dataset.deleteMemory)
+      );
 
       saveStorage(MEMORY_KEY, updated);
+
       renderMemories();
       updateThinkingStats();
     });
   });
 }
 
-/* BACKEND STATUS */
+/* =========================================
+   BACKEND STATUS
+========================================= */
 
 $("testBackend").addEventListener("click", async () => {
   const button = $("testBackend");
@@ -682,6 +956,7 @@ $("testBackend").addEventListener("click", async () => {
 
   button.disabled = true;
   button.textContent = "Testing...";
+
   status.textContent = "CHECKING";
   status.className = "muted";
   details.textContent = "";
@@ -699,6 +974,7 @@ $("testBackend").addEventListener("click", async () => {
 
     status.textContent = "ONLINE";
     status.className = "good";
+
     details.textContent =
       `Connected to ${result.name || "NOVA backend"} · ` +
       `Version ${result.version || "Unknown"}`;
@@ -707,13 +983,16 @@ $("testBackend").addEventListener("click", async () => {
     status.textContent = "OFFLINE / ERROR";
     status.className = "muted";
     details.textContent = error.message;
+
   } finally {
     button.disabled = false;
     button.textContent = "Test backend connection";
   }
 });
 
-/* INITIALIZE */
+/* =========================================
+   INITIALIZATION
+========================================= */
 
 $("pdfSupport").textContent =
   window.pdfjsLib ? "AVAILABLE" : "NOT LOADED";
@@ -727,4 +1006,4 @@ renderMissions();
 renderMemories();
 updateThinkingStats();
 
-console.log("NOVA AI V21 frontend initialized.");
+console.log("NOVA AI V22 initialized.");
