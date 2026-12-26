@@ -1,8 +1,8 @@
-/* =====================================================
-   NOVA AI V23 — EVOLUTION CORE
-   Chat + Images + Voice + Files + Memory + Missions
-   Evolution Lab + Backend Monitoring
-===================================================== */
+/* =========================================================
+   NOVA AI V24 — COMPLETE APP
+   Chat • Images • Voice • Files • Memory • Missions
+   Evolution Lab • Backend Monitor
+========================================================= */
 
 "use strict";
 
@@ -23,24 +23,47 @@ let isImageMode = false;
 let recognition = null;
 let backendInfo = null;
 
+/* PAGE INFORMATION */
+
 const pages = {
   chat: ["AI Studio", "Your intelligent workspace"],
   thinking: ["Intelligence Center", "Explore NOVA activity"],
   missions: ["Mission Control", "Your goals and progress"],
   memory: ["Project Memory", "Your saved project information"],
-  evolution: ["Evolution Lab", "Improve NOVA through controlled updates"],
+  evolution: ["Evolution Lab", "Improve NOVA through proposals"],
   status: ["System Monitor", "Monitor your NOVA connection"]
 };
 
-/* =====================================================
+/* =========================================================
    UTILITIES
-===================================================== */
+========================================================= */
+
+function setText(id, value) {
+  const element = $(id);
+  if (element) element.textContent = value;
+}
+
+function notify(message) {
+  const container = $("toastContainer");
+  if (!container) {
+    console.log(message);
+    return;
+  }
+
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.textContent = message;
+  container.appendChild(toast);
+
+  setTimeout(() => toast.remove(), 3500);
+}
 
 function readStorage(key) {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "[]");
     return Array.isArray(value) ? value : [];
-  } catch {
+  } catch (error) {
+    console.error("Storage read error:", error);
     return [];
   }
 }
@@ -48,20 +71,22 @@ function readStorage(key) {
 function saveStorage(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch (error) {
-    console.error("Storage error:", error);
-    notify("Could not save data. Browser storage may be full.");
+    console.error("Storage write error:", error);
+    notify("Could not save. Browser storage may be full.");
+    return false;
   }
 }
 
 function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
+  return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#039;"
-  })[char]);
+  })[character]);
 }
 
 function formatMessage(value) {
@@ -81,37 +106,77 @@ function formatMessage(value) {
     .join("");
 }
 
-function notify(message) {
-  const container = $("toastContainer");
-  if (!container) return;
+async function fetchJSON(url, options = {}, timeout = 90000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
 
-  const toast = document.createElement("div");
-  toast.className = "toast";
-  toast.textContent = message;
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
 
-  container.appendChild(toast);
+    const raw = await response.text();
 
-  setTimeout(() => toast.remove(), 3500);
+    let data = {};
+
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      throw new Error(
+        "The server returned an invalid response. Check your Worker."
+      );
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        data.details ||
+        data.error ||
+        data.message ||
+        `Server error: ${response.status}`
+      );
+    }
+
+    return { response, data };
+
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("The request took too long. Please try again.");
+    }
+
+    if (error instanceof TypeError) {
+      throw new Error(
+        "Could not connect to NOVA. Check your internet connection and Worker."
+      );
+    }
+
+    throw error;
+
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function setText(id, value) {
+function updateChatScroll() {
+  const container = $("chatMessages");
+  if (container) {
+    container.scrollTop = container.scrollHeight;
+  }
+}
+
+function safeElement(id) {
   const element = $(id);
-  if (element) element.textContent = value;
+
+  if (!element) {
+    console.error(`NOVA V24: Missing HTML element: #${id}`);
+  }
+
+  return element;
 }
 
-function safeDate(timestamp) {
-  return new Date(timestamp).toLocaleDateString();
-}
-
-/* =====================================================
+/* =========================================================
    NAVIGATION
-===================================================== */
-
-document.querySelectorAll(".nav-item").forEach(button => {
-  button.addEventListener("click", () => {
-    openPage(button.dataset.page);
-  });
-});
+========================================================= */
 
 function openPage(page) {
   if (!pages[page]) return;
@@ -133,7 +198,10 @@ function openPage(page) {
   setText("pageTitle", pages[page][0]);
 
   const subtitle = document.querySelector(".topbar-subtitle");
-  if (subtitle) subtitle.textContent = pages[page][1];
+
+  if (subtitle) {
+    subtitle.textContent = pages[page][1];
+  }
 
   if (page === "thinking") renderThinking();
   if (page === "missions") renderMissions();
@@ -141,24 +209,28 @@ function openPage(page) {
   if (page === "status") checkBackend();
   if (page === "evolution") updateEvolutionStats();
 
-  const sidebar = $("sidebar");
-  if (sidebar) sidebar.classList.remove("open");
+  $("sidebar")?.classList.remove("open");
 }
 
-/* MOBILE MENU */
+document.querySelectorAll(".nav-item").forEach(button => {
+  button.addEventListener("click", () => {
+    openPage(button.dataset.page);
+  });
+});
 
 $("menuToggle")?.addEventListener("click", () => {
   $("sidebar")?.classList.toggle("open");
 });
 
-/* =====================================================
+/* =========================================================
    CHAT DISPLAY
-===================================================== */
+========================================================= */
 
 function addMessage(role, text, imageUrls = []) {
-  $("welcomeArea").style.display = "none";
+  $("welcomeArea")?.style && ($("welcomeArea").style.display = "none");
 
-  const container = $("chatMessages");
+  const container = safeElement("chatMessages");
+  if (!container) return null;
 
   const message = document.createElement("div");
   message.className = `message ${role}`;
@@ -173,29 +245,30 @@ function addMessage(role, text, imageUrls = []) {
   });
 
   container.appendChild(message);
-  container.scrollTop = container.scrollHeight;
+  updateChatScroll();
 
   return message;
 }
 
 function addTyping() {
   const container = $("chatMessages");
+  if (!container) return null;
+
   const typing = document.createElement("div");
-
   typing.className = "message assistant";
+  typing.textContent = "NOVA is thinking...";
 
-  const indicator = document.createElement("div");
+  const indicator = document.createElement("span");
   indicator.className = "typing-indicator";
 
   for (let i = 0; i < 3; i++) {
     indicator.appendChild(document.createElement("span"));
   }
 
-  typing.textContent = "NOVA is thinking...";
   typing.appendChild(indicator);
-
   container.appendChild(typing);
-  container.scrollTop = container.scrollHeight;
+
+  updateChatScroll();
 
   return typing;
 }
@@ -204,45 +277,49 @@ function getSavedMemoryContext() {
   return readStorage(MEMORY_KEY)
     .slice(-10)
     .map(item => item.text)
+    .filter(Boolean)
     .join("\n");
 }
 
-function updateChatScroll() {
-  const container = $("chatMessages");
-  container.scrollTop = container.scrollHeight;
+/* =========================================================
+   CHAT AND IMAGE MODES
+========================================================= */
+
+function setChatMode(imageMode) {
+  isImageMode = imageMode;
+
+  $("chatModeButton")?.classList.toggle("active", !imageMode);
+  $("imageModeButton")?.classList.toggle("active", imageMode);
+
+  const input = $("userInput");
+
+  if (input) {
+    input.placeholder = imageMode
+      ? "Describe the image you want NOVA to create..."
+      : "Ask NOVA anything...";
+
+    input.focus();
+  }
 }
 
-/* =====================================================
-   CHAT / IMAGE MODE
-===================================================== */
-
-$("chatModeButton").addEventListener("click", () => {
-  isImageMode = false;
-
-  $("chatModeButton").classList.add("active");
-  $("imageModeButton").classList.remove("active");
-
-  $("userInput").placeholder = "Ask NOVA anything...";
+$("chatModeButton")?.addEventListener("click", () => {
+  setChatMode(false);
 });
 
-$("imageModeButton").addEventListener("click", () => {
-  isImageMode = true;
-
-  $("imageModeButton").classList.add("active");
-  $("chatModeButton").classList.remove("active");
-
-  $("userInput").placeholder = "Describe the image you want NOVA to create...";
-  $("userInput").focus();
+$("imageModeButton")?.addEventListener("click", () => {
+  setChatMode(true);
 });
 
-/* =====================================================
-   AI IMAGE GENERATION
-===================================================== */
+/* =========================================================
+   IMAGE GENERATION
+========================================================= */
 
 async function generateImage(promptOverride = "") {
   if (isGeneratingImage || isSending) return;
 
   const input = $("userInput");
+  if (!input) return;
+
   const prompt = (promptOverride || input.value).trim();
 
   if (!prompt) {
@@ -253,42 +330,45 @@ async function generateImage(promptOverride = "") {
 
   isGeneratingImage = true;
 
-  $("sendButton").disabled = true;
+  const sendButton = $("sendButton");
+  if (sendButton) sendButton.disabled = true;
 
   addMessage("user", "🎨 Create image: " + prompt);
 
   const loading = addMessage(
     "assistant",
-    "NOVA is creating your image. This may take a little time..."
+    "NOVA is creating your image. Please wait..."
   );
 
   input.value = "";
   input.style.height = "auto";
 
   try {
-    const response = await fetch(`${API_URL}/image`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
+    const { data: result } = await fetchJSON(
+      `${API_URL}/image`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          prompt,
+          width: 1024,
+          height: 768
+        })
       },
-      body: JSON.stringify({
-        prompt,
-        width: 1024,
-        height: 768
-      })
-    });
+      180000
+    );
 
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok || !result.success || !result.image) {
+    if (!result.success || !result.image) {
       throw new Error(
         result.details ||
         result.error ||
-        `Image server error (${response.status})`
+        "The image server did not return an image."
       );
     }
 
-    loading.remove();
+    loading?.remove();
 
     const mimeType = result.mimeType || "image/png";
 
@@ -300,6 +380,8 @@ async function generateImage(promptOverride = "") {
       "assistant",
       "✦ Your image is ready!"
     );
+
+    if (!message) return;
 
     const image = document.createElement("img");
     image.className = "nova-generated-image";
@@ -313,12 +395,13 @@ async function generateImage(promptOverride = "") {
 
     const downloadButton = document.createElement("button");
     downloadButton.type = "button";
-    downloadButton.textContent = "⬇ Save Image";
+    downloadButton.textContent = "⬇ Save image";
 
     downloadButton.addEventListener("click", () => {
       const link = document.createElement("a");
       link.href = imageData;
       link.download = `nova-image-${Date.now()}.png`;
+
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -331,7 +414,7 @@ async function generateImage(promptOverride = "") {
     notify("Image generated successfully.");
 
   } catch (error) {
-    loading.remove();
+    loading?.remove();
 
     addMessage(
       "assistant",
@@ -342,19 +425,23 @@ async function generateImage(promptOverride = "") {
 
   } finally {
     isGeneratingImage = false;
-    $("sendButton").disabled = false;
+
+    if (sendButton) sendButton.disabled = false;
+
     input.focus();
   }
 }
 
-/* =====================================================
+/* =========================================================
    AI CHAT
-===================================================== */
+========================================================= */
 
 async function sendMessage() {
   if (isSending || isGeneratingImage) return;
 
   const input = $("userInput");
+  if (!input) return;
+
   const userText = input.value.trim();
 
   if (isImageMode) {
@@ -370,10 +457,7 @@ async function sendMessage() {
     attachments.length === 0 &&
     imageRequest.test(userText)
   ) {
-    const prompt =
-      userText.replace(imageRequest, "").trim() || userText;
-
-    await generateImage(prompt);
+    await generateImage(userText);
     return;
   }
 
@@ -394,28 +478,25 @@ async function sendMessage() {
     }
   });
 
-  let messageForAI =
-    userText || "Please examine my attached document.";
+  let messageForAI = userText ||
+    "Please examine my attached document.";
 
   if (documentText) {
     messageForAI +=
-      "\n\nPlease use this file content:\n" + documentText;
+      "\n\nPlease use this attached file content:\n" +
+      documentText;
   }
 
   if (imageUrls.length) {
     messageForAI +=
-      "\n\nThe user attached an image. Image understanding may not be supported by this backend.";
+      "\n\nThe user attached an image. This backend may not support image understanding. Do not pretend to have inspected its visual contents.";
   }
 
   const displayText = userText ||
-    "Attached " + currentAttachments.map(item => item.name).join(", ");
+    "Attached: " +
+    currentAttachments.map(item => item.name).join(", ");
 
   addMessage("user", displayText, imageUrls);
-
-  conversation.push({
-    role: "user",
-    content: messageForAI
-  });
 
   input.value = "";
   input.style.height = "auto";
@@ -423,46 +504,46 @@ async function sendMessage() {
   clearAttachments();
 
   isSending = true;
-  $("sendButton").disabled = true;
+
+  const sendButton = $("sendButton");
+  if (sendButton) sendButton.disabled = true;
 
   const typing = addTyping();
 
   try {
     const memoryContext = getSavedMemoryContext();
 
-    let messagesToSend = conversation.slice(-12);
+    let messageToSend = messageForAI;
 
     if (memoryContext) {
-      messagesToSend = [
-        {
-          role: "system",
-          content:
-            "You are NOVA AI. Use these saved project memories when relevant:\n" +
-            memoryContext
+      messageToSend =
+        "Relevant saved project memories:\n" +
+        memoryContext +
+        "\n\nCurrent user message:\n" +
+        messageForAI;
+    }
+
+    const messagesToSend = [
+      ...conversation.slice(-10),
+      {
+        role: "user",
+        content: messageToSend
+      }
+    ];
+
+    const { data: result } = await fetchJSON(
+      `${API_URL}/chat`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
         },
-        ...messagesToSend
-      ];
-    }
-
-    const response = await fetch(`${API_URL}/chat`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
+        body: JSON.stringify({
+          messages: messagesToSend
+        })
       },
-      body: JSON.stringify({
-        messages: messagesToSend
-      })
-    });
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        result.details ||
-        result.error ||
-        `Server error ${response.status}`
-      );
-    }
+      90000
+    );
 
     const reply =
       result.reply ||
@@ -474,17 +555,26 @@ async function sendMessage() {
       throw new Error("The AI server returned an empty response.");
     }
 
-    typing.remove();
+    typing?.remove();
+
+    conversation.push({
+      role: "user",
+      content: messageToSend
+    });
 
     conversation.push({
       role: "assistant",
       content: reply
     });
 
+    if (conversation.length > 24) {
+      conversation = conversation.slice(-24);
+    }
+
     addMessage("assistant", reply);
 
   } catch (error) {
-    typing.remove();
+    typing?.remove();
 
     addMessage(
       "assistant",
@@ -496,66 +586,77 @@ async function sendMessage() {
 
   } finally {
     isSending = false;
-    $("sendButton").disabled = false;
-    input.focus();
 
+    if (sendButton) sendButton.disabled = false;
+
+    input.focus();
     updateThinkingStats();
   }
 }
 
-/* CHAT BUTTONS */
+$("sendButton")?.addEventListener("click", sendMessage);
 
-$("sendButton").addEventListener("click", sendMessage);
-
-$("userInput").addEventListener("keydown", event => {
+$("userInput")?.addEventListener("keydown", event => {
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     sendMessage();
   }
 });
 
-$("userInput").addEventListener("input", event => {
+$("userInput")?.addEventListener("input", event => {
   event.target.style.height = "auto";
   event.target.style.height =
     Math.min(event.target.scrollHeight, 160) + "px";
 });
 
-/* NEW CHAT */
+/* =========================================================
+   NEW CHAT
+========================================================= */
 
-$("newChatButton").addEventListener("click", () => {
+$("newChatButton")?.addEventListener("click", () => {
   conversation = [];
 
-  $("chatMessages").innerHTML = "";
-  $("welcomeArea").style.display = "";
+  const messages = $("chatMessages");
+  if (messages) messages.innerHTML = "";
 
-  $("userInput").value = "";
-  $("userInput").style.height = "auto";
+  const welcome = $("welcomeArea");
+  if (welcome) welcome.style.display = "";
+
+  const input = $("userInput");
+
+  if (input) {
+    input.value = "";
+    input.style.height = "auto";
+  }
 
   clearAttachments();
+  setChatMode(false);
   openPage("chat");
 
   notify("New conversation started.");
 });
 
-/* SUGGESTIONS */
+/* =========================================================
+   SUGGESTIONS
+========================================================= */
 
 document.querySelectorAll(".suggestion-card").forEach(button => {
   button.addEventListener("click", () => {
-    $("userInput").value = button.dataset.prompt || "";
-    isImageMode = false;
+    const input = $("userInput");
+    if (!input) return;
 
-    $("chatModeButton").classList.add("active");
-    $("imageModeButton").classList.remove("active");
+    input.value = button.dataset.prompt || "";
 
+    setChatMode(false);
     sendMessage();
   });
 });
 
-/* =====================================================
-   FILE UPLOAD
-===================================================== */
+/* =========================================================
+   FILE ATTACHMENTS
+========================================================= */
 
-$("fileInput").addEventListener("change", async event => {
+$("fileInput")?.addEventListener("change", async event => {
   const files = Array.from(event.target.files || []);
 
   for (const file of files) {
@@ -590,22 +691,28 @@ async function processFile(file) {
     url: null
   };
 
+  /* IMAGE */
+
   if (file.type.startsWith("image/")) {
     item.type = "image";
     item.url = URL.createObjectURL(file);
+
     attachments.push(item);
     renderFileStatus();
+
     return;
   }
 
+  /* PDF */
+
   if (extension === "pdf" || file.type === "application/pdf") {
     if (!window.pdfjsLib) {
-      throw new Error("PDF reader could not load.");
+      throw new Error("PDF reader could not load. Refresh the page.");
     }
 
     const buffer = await file.arrayBuffer();
 
-    const pdf = await pdfjsLib.getDocument({
+    const pdf = await window.pdfjsLib.getDocument({
       data: new Uint8Array(buffer)
     }).promise;
 
@@ -635,10 +742,14 @@ async function processFile(file) {
     }
 
     item.extractedText = extracted;
+
     attachments.push(item);
     renderFileStatus();
+
     return;
   }
+
+  /* TEXT FILES */
 
   const supported = ["txt", "md", "csv", "json"];
 
@@ -656,6 +767,7 @@ async function processFile(file) {
 
     attachments.push(item);
     renderFileStatus();
+
     return;
   }
 
@@ -675,22 +787,36 @@ function renderFileStatus() {
 
 function clearAttachments() {
   attachments.forEach(item => {
-    if (item.url) URL.revokeObjectURL(item.url);
+    if (item.url) {
+      URL.revokeObjectURL(item.url);
+    }
   });
 
   attachments = [];
   renderFileStatus();
 }
 
-/* =====================================================
+/* =========================================================
    VOICE INPUT
-===================================================== */
+========================================================= */
 
-const SpeechRecognition =
-  window.SpeechRecognition ||
-  window.webkitSpeechRecognition;
+function setupVoice() {
+  const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
 
-if (SpeechRecognition) {
+  const voiceButton = $("voiceButton");
+
+  if (!voiceButton) return;
+
+  if (!SpeechRecognition) {
+    voiceButton.addEventListener("click", () => {
+      notify("Voice input is not supported in this browser.");
+    });
+
+    return;
+  }
+
   recognition = new SpeechRecognition();
 
   recognition.lang = "en-IN";
@@ -698,7 +824,7 @@ if (SpeechRecognition) {
   recognition.interimResults = true;
 
   recognition.onstart = () => {
-    $("voiceButton").classList.add("recording");
+    voiceButton.classList.add("recording");
     setText("fileStatus", "Listening...");
   };
 
@@ -717,8 +843,11 @@ if (SpeechRecognition) {
 
     if (finalText) {
       const input = $("userInput");
-      input.value = (input.value + " " + finalText).trim();
-      input.dispatchEvent(new Event("input"));
+
+      if (input) {
+        input.value = (input.value + " " + finalText).trim();
+        input.dispatchEvent(new Event("input"));
+      }
     }
   };
 
@@ -727,32 +856,36 @@ if (SpeechRecognition) {
   };
 
   recognition.onend = () => {
-    $("voiceButton").classList.remove("recording");
+    voiceButton.classList.remove("recording");
     renderFileStatus();
   };
 
-  $("voiceButton").addEventListener("click", () => {
+  voiceButton.addEventListener("click", () => {
     try {
       recognition.start();
-    } catch {
-      try {
-        recognition.stop();
-      } catch {}
+    } catch (error) {
+      notify("Voice input is already active. Try again.");
     }
-  });
-
-} else {
-  $("voiceButton").addEventListener("click", () => {
-    notify("Voice input is not supported in this browser.");
   });
 }
 
-/* =====================================================
+/* =========================================================
    PROJECT MEMORY
-===================================================== */
+========================================================= */
 
-$("saveMemoryButton").addEventListener("click", () => {
+$("saveMemoryButton")?.addEventListener("click", saveMemory);
+
+$("memoryInput")?.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    saveMemory();
+  }
+});
+
+function saveMemory() {
   const input = $("memoryInput");
+  if (!input) return;
+
   const value = input.value.trim();
 
   if (!value) {
@@ -763,11 +896,11 @@ $("saveMemoryButton").addEventListener("click", () => {
   const memories = readStorage(MEMORY_KEY);
 
   memories.push({
-    id: Date.now(),
+    id: Date.now() + Math.random(),
     text: value
   });
 
-  saveStorage(MEMORY_KEY, memories);
+  if (!saveStorage(MEMORY_KEY, memories)) return;
 
   input.value = "";
 
@@ -775,21 +908,23 @@ $("saveMemoryButton").addEventListener("click", () => {
   updateThinkingStats();
 
   notify("Memory saved.");
-});
+}
 
 function renderMemories() {
   const memories = readStorage(MEMORY_KEY);
   const container = $("memoryList");
 
+  if (!container) return;
+
   setText("memoryCount", `${memories.length} memories`);
+
+  container.innerHTML = "";
 
   if (!memories.length) {
     container.innerHTML =
       '<p class="empty-state">No memories saved yet.</p>';
     return;
   }
-
-  container.innerHTML = "";
 
   memories.forEach(memory => {
     const item = document.createElement("div");
@@ -799,7 +934,9 @@ function renderMemories() {
     content.textContent = memory.text;
 
     const button = document.createElement("button");
+    button.type = "button";
     button.textContent = "Delete";
+
     button.addEventListener("click", () => {
       const updated = readStorage(MEMORY_KEY).filter(
         entry => entry.id !== memory.id
@@ -808,6 +945,7 @@ function renderMemories() {
       saveStorage(MEMORY_KEY, updated);
       renderMemories();
       updateThinkingStats();
+
       notify("Memory deleted.");
     });
 
@@ -816,18 +954,23 @@ function renderMemories() {
   });
 }
 
-/* =====================================================
+/* =========================================================
    MISSION CONTROL
-===================================================== */
+========================================================= */
 
-$("addMissionButton").addEventListener("click", addMission);
+$("addMissionButton")?.addEventListener("click", addMission);
 
-$("missionInput").addEventListener("keydown", event => {
-  if (event.key === "Enter") addMission();
+$("missionInput")?.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    addMission();
+  }
 });
 
 function addMission() {
   const input = $("missionInput");
+  if (!input) return;
+
   const value = input.value.trim();
 
   if (!value) {
@@ -838,12 +981,12 @@ function addMission() {
   const missions = readStorage(MISSION_KEY);
 
   missions.push({
-    id: Date.now(),
+    id: Date.now() + Math.random(),
     title: value,
     completed: false
   });
 
-  saveStorage(MISSION_KEY, missions);
+  if (!saveStorage(MISSION_KEY, missions)) return;
 
   input.value = "";
 
@@ -857,15 +1000,17 @@ function renderMissions() {
   const missions = readStorage(MISSION_KEY);
   const container = $("missionList");
 
+  if (!container) return;
+
   setText("missionCount", `${missions.length} missions`);
+
+  container.innerHTML = "";
 
   if (!missions.length) {
     container.innerHTML =
       '<p class="empty-state">No missions created yet.</p>';
     return;
   }
-
-  container.innerHTML = "";
 
   missions.forEach(mission => {
     const item = document.createElement("div");
@@ -877,13 +1022,16 @@ function renderMissions() {
     title.textContent = mission.title;
 
     const complete = document.createElement("button");
+    complete.type = "button";
     complete.textContent = mission.completed ? "Undo" : "Complete";
 
     complete.addEventListener("click", () => {
       const updated = readStorage(MISSION_KEY);
       const target = updated.find(m => m.id === mission.id);
 
-      if (target) target.completed = !target.completed;
+      if (target) {
+        target.completed = !target.completed;
+      }
 
       saveStorage(MISSION_KEY, updated);
       renderMissions();
@@ -891,6 +1039,7 @@ function renderMissions() {
     });
 
     const remove = document.createElement("button");
+    remove.type = "button";
     remove.textContent = "Delete";
 
     remove.addEventListener("click", () => {
@@ -901,6 +1050,8 @@ function renderMissions() {
       saveStorage(MISSION_KEY, updated);
       renderMissions();
       updateThinkingStats();
+
+      notify("Mission deleted.");
     });
 
     item.append(title, complete, remove);
@@ -908,24 +1059,25 @@ function renderMissions() {
   });
 }
 
-/* =====================================================
+/* =========================================================
    INTELLIGENCE CENTER
-===================================================== */
+========================================================= */
+
+function userMessagesCount() {
+  return conversation.filter(item => item.role === "user").length;
+}
 
 function updateThinkingStats() {
-  const userMessages = conversation.filter(
-    item => item.role === "user"
-  ).length;
-
   const missions = readStorage(MISSION_KEY);
   const memories = readStorage(MEMORY_KEY);
 
-  setText("thinkingMessages", String(userMessages));
+  setText("thinkingMessages", String(userMessagesCount()));
   setText("thinkingMissions", String(missions.length));
   setText("thinkingMemories", String(memories.length));
+
   setText(
     "thinkingStatus",
-    backendInfo ? "ONLINE" : "--"
+    backendInfo ? "ONLINE" : "OFFLINE"
   );
 
   updateEvolutionStats();
@@ -935,19 +1087,20 @@ function renderThinking() {
   updateThinkingStats();
 
   const container = $("thinkingActivity");
+  if (!container) return;
+
   container.innerHTML = "";
 
-  if (!conversation.length) {
-    container.innerHTML =
-      '<p class="empty-state">Start chatting with NOVA to see activity here.</p>';
-    return;
-  }
-
-  conversation
+  const userMessages = conversation
     .filter(item => item.role === "user")
     .slice(-10)
-    .reverse()
-    .forEach(item => {
+    .reverse();
+
+  if (!userMessages.length) {
+    container.innerHTML =
+      '<p class="empty-state">Start chatting with NOVA to see activity here.</p>';
+  } else {
+    userMessages.forEach(item => {
       const row = document.createElement("div");
       row.className = "diagnostic-list";
 
@@ -957,6 +1110,7 @@ function renderThinking() {
       row.appendChild(paragraph);
       container.appendChild(row);
     });
+  }
 
   setText(
     "thinkingNotes",
@@ -966,25 +1120,23 @@ function renderThinking() {
   );
 }
 
-function userMessagesCount() {
-  return conversation.filter(item => item.role === "user").length;
-}
-
-/* =====================================================
+/* =========================================================
    EVOLUTION LAB
-===================================================== */
+========================================================= */
 
 function updateEvolutionStats() {
   setText("testStatus", "READY");
-  setText("thinkingMessages", String(userMessagesCount()));
-  setText("thinkingMissions", String(readStorage(MISSION_KEY).length));
-  setText("thinkingMemories", String(readStorage(MEMORY_KEY).length));
 }
 
-$("analyzeEvolutionButton").addEventListener("click", analyzeEvolution);
+$("analyzeEvolutionButton")?.addEventListener("click", analyzeEvolution);
 
 async function analyzeEvolution() {
   const input = $("evolutionInput");
+  const button = $("analyzeEvolutionButton");
+  const results = $("evolutionResults");
+
+  if (!input || !button || !results) return;
+
   const request = input.value.trim();
 
   if (!request) {
@@ -992,18 +1144,16 @@ async function analyzeEvolution() {
     return;
   }
 
-  const button = $("analyzeEvolutionButton");
-  const results = $("evolutionResults");
-
   button.disabled = true;
   button.textContent = "Analysing...";
-
   results.innerHTML = "";
 
   const loading = document.createElement("p");
   loading.className = "empty-state";
   loading.textContent = "NOVA is analysing your improvement request...";
   results.appendChild(loading);
+
+  setText("testStatus", "ANALYSING");
 
   try {
     const prompt = `
@@ -1022,33 +1172,30 @@ Provide:
 6. How to roll back if the test fails.
 
 Important:
-- Do not claim that code has been changed.
-- Do not claim that a test has been run.
-- Do not deploy or modify any live files.
-- Clearly label this as a proposal.
+- This is a proposal only.
+- Do not claim code has been changed.
+- Do not claim a test has been run.
+- Do not deploy or modify live files.
 - Keep the answer practical and beginner-friendly.
 `;
 
-    const response = await fetch(`${API_URL}/chat`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        messages: [
-          {
-            role: "user",
-            content: prompt
-          }
-        ]
-      })
-    });
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(result.details || result.error || "Analysis failed.");
-    }
+    const { data: result } = await fetchJSON(
+      `${API_URL}/chat`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          messages: [
+            {
+              role: "user",
+              content: prompt
+            }
+          ]
+        })
+      }
+    );
 
     const reply =
       result.reply ||
@@ -1064,10 +1211,17 @@ Important:
 
     const proposal = document.createElement("div");
     proposal.className = "message assistant";
-    proposal.innerHTML =
-      "<strong>✦ IMPROVEMENT PROPOSAL — NOT YET APPLIED</strong>" +
-      formatMessage(reply);
 
+    const heading = document.createElement("strong");
+    heading.textContent =
+      "✦ IMPROVEMENT PROPOSAL — NOT YET APPLIED";
+
+    proposal.appendChild(heading);
+
+    const content = document.createElement("div");
+    content.innerHTML = formatMessage(reply);
+
+    proposal.appendChild(content);
     results.appendChild(proposal);
 
     setText("testStatus", "ANALYSED");
@@ -1075,17 +1229,48 @@ Important:
 
   } catch (error) {
     loading.textContent = "Analysis failed: " + error.message;
+    setText("testStatus", "FAILED");
     console.error("Evolution error:", error);
 
   } finally {
     button.disabled = false;
-    button.textContent = "✦ Analyse Improvement";
+    button.textContent = "✦ Analyse improvement";
   }
 }
 
-/* =====================================================
+/* =========================================================
    SYSTEM MONITOR
-===================================================== */
+========================================================= */
+
+function setBackendIndicator(online) {
+  const color = online ? "var(--green)" : "var(--danger)";
+
+  ["statusDot", "sidebarDot", "topDot"].forEach(id => {
+    const element = $(id);
+    if (element) element.style.background = color;
+  });
+}
+
+function renderDiagnostics(items) {
+  const container = $("diagnosticList");
+  if (!container) return;
+
+  container.innerHTML = "";
+
+  items.forEach(([label, value]) => {
+    const row = document.createElement("div");
+
+    const name = document.createElement("span");
+    name.textContent = label;
+
+    const status = document.createElement("span");
+    status.className = "check-value";
+    status.textContent = value;
+
+    row.append(name, status);
+    container.appendChild(row);
+  });
+}
 
 async function checkBackend() {
   const started = Date.now();
@@ -1095,15 +1280,17 @@ async function checkBackend() {
   setText("serverMessage", "Connecting to NOVA core.");
 
   try {
-    const response = await fetch(API_URL, {
-      method: "GET",
-      cache: "no-store"
-    });
+    const { data: result } = await fetchJSON(
+      API_URL,
+      {
+        method: "GET",
+        cache: "no-store"
+      },
+      20000
+    );
 
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || `HTTP ${response.status}`);
+    if (!result.success) {
+      throw new Error(result.error || "Backend health check failed.");
     }
 
     backendInfo = result;
@@ -1113,19 +1300,27 @@ async function checkBackend() {
     setText("connectionStatus", "Backend connected");
     setText("topStatus", "CORE ONLINE");
     setText("serverStatus", "NOVA CORE ONLINE");
-    setText("serverMessage", "Successfully connected to Cloudflare Workers AI.");
 
-    setText("chatModelStatus", result.models?.chat || "Available");
-    setText("imageModelStatus", result.models?.image || "Available");
+    setText(
+      "serverMessage",
+      "Successfully connected to Cloudflare Workers AI."
+    );
+
+    setText(
+      "chatModelStatus",
+      result.models?.chat || "Available"
+    );
+
+    setText(
+      "imageModelStatus",
+      result.models?.image || "Available"
+    );
+
     setText("backendVersion", result.version || "Unknown");
     setText("responseTime", `${elapsed} ms`);
-
     setText("thinkingStatus", "ONLINE");
 
-    const dot = $("statusDot");
-    if (dot) {
-      dot.style.background = "var(--green)";
-    }
+    setBackendIndicator(true);
 
     renderDiagnostics([
       ["Backend connection", "ONLINE"],
@@ -1145,10 +1340,7 @@ async function checkBackend() {
     setText("serverMessage", error.message);
     setText("thinkingStatus", "OFFLINE");
 
-    const dot = $("statusDot");
-    if (dot) {
-      dot.style.background = "var(--danger)";
-    }
+    setBackendIndicator(false);
 
     renderDiagnostics([
       ["Backend connection", "FAILED"],
@@ -1159,43 +1351,34 @@ async function checkBackend() {
   }
 }
 
-function renderDiagnostics(items) {
-  const container = $("diagnosticList");
-  container.innerHTML = "";
-
-  items.forEach(([label, value]) => {
-    const row = document.createElement("div");
-
-    const name = document.createElement("span");
-    name.textContent = label;
-
-    const status = document.createElement("span");
-    status.className = "check-value";
-    status.textContent = value;
-
-    row.append(name, status);
-    container.appendChild(row);
-  });
-}
-
-$("refreshStatusButton").addEventListener("click", () => {
+$("refreshStatusButton")?.addEventListener("click", () => {
   checkBackend();
   notify("Refreshing system diagnostics...");
 });
 
-/* =====================================================
+/* =========================================================
    INITIALIZATION
-===================================================== */
+========================================================= */
 
-if (window.pdfjsLib) {
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+function initializeNOVA() {
+  console.log("Starting NOVA AI V24...");
+
+  if (window.pdfjsLib) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+
+  setupVoice();
+
+  renderMissions();
+  renderMemories();
+  renderFileStatus();
+  updateThinkingStats();
+
+  openPage("chat");
+  checkBackend();
+
+  console.log("NOVA AI V24 initialized successfully.");
 }
 
-renderMissions();
-renderMemories();
-renderFileStatus();
-updateThinkingStats();
-checkBackend();
-
-console.log("NOVA AI V23 Evolution Core initialized.");
+initializeNOVA();
